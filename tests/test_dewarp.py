@@ -82,3 +82,32 @@ def test_empty_and_tiny_images_report_no_skew() -> None:
 def test_correction_rejects_empty_image() -> None:
     with pytest.raises(ValueError, match="empty"):
         correct_skew(np.zeros((0, 0, 3), dtype=np.uint8), 2.0)
+
+
+def test_correction_expands_canvas_to_preserve_boundary_content() -> None:
+    image = np.full((100, 200), 255, dtype=np.uint8)
+    image[:12, :12] = 0
+    corrected = correct_skew(image, 12.0)
+
+    assert corrected.shape[0] > image.shape[0]
+    assert corrected.shape[1] > image.shape[1]
+    # The corner mark must remain in the expanded output rather than being
+    # clipped by the original fixed-size destination.
+    assert np.count_nonzero(corrected < 128) >= 100
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        np.zeros((128, 160), dtype=np.float32),
+        np.zeros((128, 160), dtype=np.uint16),
+        np.zeros((128, 160, 4), dtype=np.uint8),
+    ],
+)
+def test_estimator_accepts_supported_non_uint8_and_bgra_inputs(image: np.ndarray) -> None:
+    assert estimate_skew_degrees(image) == 0.0
+
+
+def test_estimator_rejects_unsupported_channel_layout_without_raising() -> None:
+    image = np.zeros((128, 160, 2), dtype=np.uint8)
+    assert estimate_skew_degrees(image) == 0.0
