@@ -34,8 +34,30 @@ _CLUSTER_DEGREES = 3.0
 
 def _to_grayscale(image: np.ndarray) -> np.ndarray:
     if image.ndim == 3:
-        return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    return image
+        if image.shape[2] == 3:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        elif image.shape[2] == 4:
+            image = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+        else:
+            raise ValueError("Expected a grayscale, BGR, or BGRA image.")
+    elif image.ndim != 2:
+        raise ValueError("Expected a grayscale, BGR, or BGRA image.")
+
+    # OpenCV Canny requires uint8 input. Preserve common scan intensity ranges.
+    if image.dtype == np.uint8:
+        return image
+    if np.issubdtype(image.dtype, np.bool_):
+        return image.astype(np.uint8) * 255
+    if not (np.issubdtype(image.dtype, np.integer) or np.issubdtype(image.dtype, np.floating)):
+        raise ValueError("The image dtype must be numeric.")
+    values = np.nan_to_num(image, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    if np.issubdtype(image.dtype, np.unsignedinteger):
+        scale = 255.0 / float(np.iinfo(image.dtype).max)
+        return np.clip(values.astype(np.float32) * scale, 0, 255).astype(np.uint8)
+    if np.issubdtype(image.dtype, np.floating) and values.size:
+        if 0.0 <= float(np.min(values)) and float(np.max(values)) <= 1.0:
+            values = values * 255.0
+    return np.clip(values, 0, 255).astype(np.uint8)
 
 
 def _fold_angle(angle: float) -> float:
@@ -56,7 +78,10 @@ def estimate_skew_degrees(image: np.ndarray) -> float:
     """
     if image.size == 0:
         return 0.0
-    gray = _to_grayscale(image)
+    try:
+        gray = _to_grayscale(image)
+    except (TypeError, ValueError, cv2.error):
+        return 0.0
     height, width = gray.shape[:2]
     if width < 32 or height < 32:
         return 0.0
@@ -133,15 +158,26 @@ def correct_skew(image: np.ndarray, estimated_skew: float) -> np.ndarray:
     height, width = image.shape[:2]
     centre = (width / 2.0, height / 2.0)
     # estimate_skew_degrees reports the apparent rotation; undo it by rotating
-    # the opposite way.
+    # the opposite way. Expand the destination to retain all transformed corners.
     matrix = cv2.getRotationMatrix2D(centre, estimated_skew, 1.0)
+    corners = np.array(
+        [[0, 0, 1], [width, 0, 1], [width, height, 1], [0, height, 1]],
+        dtype=np.float64,
+    )
+    transformed = corners @ matrix.T
+    minimum = np.floor(transformed.min(axis=0))
+    maximum = np.ceil(transformed.max(axis=0))
+    output_width, output_height = (maximum - minimum).astype(int)
+    matrix[0, 2] -= minimum[0]
+    matrix[1, 2] -= minimum[1]
+    border_value = tuple([255] * image.shape[2]) if image.ndim == 3 else 255
     rotated = cv2.warpAffine(
         image,
         matrix,
-        (width, height),
+        (int(output_width), int(output_height)),
         flags=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT,
-        borderValue=(255, 255, 255) if image.ndim == 3 else 255,
+        borderValue=border_value,
     )
     return rotated
 
