@@ -1048,6 +1048,7 @@ def test_training_route_reverifies_explicit_official_cache_paths(
     monkeypatch.setattr(ocr_studio_api, "_require_supported_paddle_python", lambda: None)
     monkeypatch.setattr(ocr_studio_api, "_paddle_gpu_available", lambda: False)
     monkeypatch.setattr(ocr_studio_api, "_dataset_dir", lambda dataset_id: tmp_path)
+    monkeypatch.setattr(ocr_studio_api, "validate_dataset", lambda _path: {"splits_present": True})
     from planline.ocr_training_assets import _paths
 
     managed_paths = _paths(tmp_path / "managed", "mobile")
@@ -1103,6 +1104,7 @@ def test_training_route_preserves_fully_custom_asset_path_pairs(
     monkeypatch.setattr(ocr_studio_api, "_require_supported_paddle_python", lambda: None)
     monkeypatch.setattr(ocr_studio_api, "_paddle_gpu_available", lambda: False)
     monkeypatch.setattr(ocr_studio_api, "_dataset_dir", lambda dataset_id: tmp_path)
+    monkeypatch.setattr(ocr_studio_api, "validate_dataset", lambda _path: {"splits_present": True})
     monkeypatch.setattr(ocr_studio_api, "training_assets_root", lambda: tmp_path / "managed")
     monkeypatch.setattr(
         ocr_studio_api,
@@ -1170,6 +1172,7 @@ def test_training_route_returns_actionable_conflict_when_managed_assets_are_busy
     monkeypatch.setattr(ocr_studio_api, "_paddle_gpu_available", lambda: False)
     monkeypatch.setattr(ocr_studio_api, "training_assets_root", lambda: tmp_path / "managed")
     monkeypatch.setattr(ocr_studio_api, "_dataset_dir", lambda _dataset_id: tmp_path)
+    monkeypatch.setattr(ocr_studio_api, "validate_dataset", lambda _path: {"splits_present": True})
     monkeypatch.setattr(
         ocr_studio_api,
         "ensure_training_assets",
@@ -1192,3 +1195,34 @@ def test_training_route_returns_actionable_conflict_when_managed_assets_are_busy
 
     assert response.status_code == 409
     assert "currently in use by another job" in response.json()["detail"]
+
+def test_training_route_rejects_missing_or_invalid_dataset_before_asset_download(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ocr_studio_api, "_require_supported_paddle_python", lambda: None)
+    monkeypatch.setattr(ocr_studio_api, "OCR_DATASET_ROOT", tmp_path / "ocr")
+    ensured: list[str] = []
+
+    def unexpected_ensure(variant: str):
+        ensured.append(variant)
+        raise AssertionError("Invalid datasets must be rejected before asset provisioning.")
+
+    monkeypatch.setattr(ocr_studio_api, "ensure_training_assets", unexpected_ensure)
+    app = FastAPI()
+    app.include_router(ocr_studio_api.router)
+    client = TestClient(app)
+
+    missing = client.post(
+        "/api/ocr/datasets/missing/train",
+        json={"model_variant": "mobile"},
+    )
+    assert missing.status_code == 404
+
+    empty_dataset = tmp_path / "ocr" / "empty"
+    empty_dataset.mkdir(parents=True)
+    invalid = client.post(
+        "/api/ocr/datasets/empty/train",
+        json={"model_variant": "mobile"},
+    )
+    assert invalid.status_code == 422
+    assert ensured == []
