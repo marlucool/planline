@@ -2,7 +2,9 @@
 
 Planline is a local-first Windows application for scanned floor plan digitisation. Import architectural drawing images and PDFs, review wall and dimension detections, verify measurement text with OCR assistance, create editable geometry, and export human-reviewed **DXF/SVG CAD drafts**. It assists a careful drafting workflow; it does not yet produce certified, construction-ready drawings automatically.
 
-> **Product overview:** [See what Planline does](https://marlucool.github.io/planline/about.html) — features, workflow, limitations and Windows download.\n>\n> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/planline/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The repository owner must enable **Settings → Pages → Build and deployment → GitHub Actions** once before the site can publish.
+> **Product overview:** [See what Planline does](https://marlucool.github.io/planline/about.html) — features, workflow, limitations and Windows download.
+>
+> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/planline/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The public preview is deployed through GitHub Actions. If it is unavailable, check the latest **Desktop UI preview** workflow and the repository's Pages deployment status.
 >
 > **Pull request previews:** apply the `preview` label to publish a permanent static preview for that PR at [`/pr-preview/<number>/`](https://marlucool.github.io/planline/pr-preview/). The preview is rebuilt when the PR changes and whenever the main Pages site is redeployed. Removing the label or closing the PR removes its preview on the next deployment. Previews are static and backend-dependent operations remain disabled.
 
@@ -177,7 +179,7 @@ The regular CI suite uses a fake detector, so passing it verifies API behaviour 
 ## Repository layout
 
 ```text
-floorplan-digitizer/
+planline/
 ├── planline/                     # Local API, constraints, OCR and dataset curation utilities
 ├── web/                          # Active browser UI and usage guide
 ├── schemas/                      # Versioned detection-review JSON schema
