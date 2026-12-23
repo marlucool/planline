@@ -648,8 +648,18 @@ def snapshot_dataset(dataset_dir: Path, destination: Path) -> dict[str, Any]:
     # Validate and copy while holding the source dataset's re-entrant lock. This
     # makes the manifest, split plan and all referenced crops one consistent view.
     validation = validate_dataset(source_root)
-    if not (source_root / SPLITS_NAME).is_file():
+    split_path = source_root / SPLITS_NAME
+    if not split_path.is_file():
         raise ValueError("Build source/writer-grouped train/validation/test splits before creating a snapshot.")
+    try:
+        split_data = json.loads(split_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("The split plan is unreadable. Rebuild the dataset splits before creating a snapshot.") from exc
+    if not isinstance(split_data, dict):
+        raise ValueError("The split plan must contain a JSON object.")
+    assignments = split_data.get("assignments")
+    if not isinstance(assignments, dict):
+        raise ValueError("The split plan assignments must be a JSON object.")
     entries = _read_manifest_unlocked(source_root)
 
     snapshot_relative: tuple[str, ...] | None = None
