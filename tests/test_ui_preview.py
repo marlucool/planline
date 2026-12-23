@@ -360,3 +360,56 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     assert not any("/pr-preview/" in location for location in locations)
     assert not any("/archive/" in location for location in locations)
 
+
+
+def test_search_metadata_is_canonical_social_and_scoped_to_public_content(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "site")
+
+    for relative in (
+        "index.html",
+        "about.html",
+        "documentation/index.html",
+        "documentation/ARCHITECTURE.md.html",
+    ):
+        html = (output / relative).read_text(encoding="utf-8")
+        assert 'name="robots" content="index, follow"' in html
+        assert '<link rel="canonical" href="https://marlucool.github.io/planline/' in html
+        assert 'property="og:title"' in html
+        assert 'property="og:description"' in html
+        assert 'property="og:image" content="https://marlucool.github.io/planline/docs/rysunek.png"' in html
+        assert 'name="twitter:card" content="summary_large_image"' in html
+
+    for relative in (
+        "drawing.html",
+        "ocr.html",
+        "settings.html",
+        "documentation/archive/planline-webui-prototype/backend/app.py.html",
+        "documentation/rysunek.png.html",
+        "architecture.html",
+        "architecture.md/index.html",
+        "documentation/PLANLINE_ARCHITECTURE.md.html",
+    ):
+        html = (output / relative).read_text(encoding="utf-8")
+        assert 'name="robots" content="noindex, nofollow"' in html
+
+    sitemap = (output / "sitemap.xml").read_text(encoding="utf-8")
+    assert "https://marlucool.github.io/planline/" in sitemap
+    assert "https://marlucool.github.io/planline/about.html" in sitemap
+    assert "documentation/ARCHITECTURE.md.html" in sitemap
+    assert "documentation/archive/" not in sitemap
+    assert "drawing.html" not in sitemap
+    assert "ocr.html" not in sitemap
+
+    robots = (output / "robots.txt").read_text(encoding="utf-8")
+    assert "Disallow: /planline/pr-preview/" in robots
+    assert "Sitemap: https://marlucool.github.io/planline/sitemap.xml" in robots
+
+
+def test_pull_request_preview_noindexes_every_generated_content_page(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "pr-preview" / "12", noindex=True)
+    for page in output.rglob("*.html"):
+        html = page.read_text(encoding="utf-8")
+        assert 'name="robots" content="noindex, nofollow"' in html, page.relative_to(output)
+        assert '<link rel="canonical"' in html
+    assert not (output / "sitemap.xml").exists()
+    assert not (output / "robots.txt").exists()
