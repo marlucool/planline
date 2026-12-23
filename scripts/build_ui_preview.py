@@ -20,6 +20,15 @@ from planline.documentation import discover_documents, render_documentation_inde
 WEB = ROOT / "web"
 SITE_BASE_URL = "https://marlucool.github.io/planline"
 
+SEO_TITLES = {
+    "index.html": "Planline | Scanned Floor Plan Digitisation to CAD",
+    "about.html": "Planline — Scanned Floor Plan Digitisation to CAD",
+    "drawing.html": "Planline Drawing Workspace",
+    "ocr.html": "Planline OCR Studio",
+    "settings.html": "Planline Settings",
+    "documentation/index.html": "Planline Documentation",
+}
+
 SEO_DESCRIPTIONS = {
     "index.html": (
         "Planline is a local-first Windows floor-plan digitiser. Review scanned "
@@ -117,7 +126,11 @@ def _site_url(relative_path: str) -> str:
 def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False) -> str:
     """Add canonical, social and crawler metadata only to generated static pages."""
     title_match = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)
-    title = escape(re.sub(r"\s+", " ", title_match.group(1)).strip()) if title_match else "Planline"
+    source_title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else "Planline"
+    title_value = SEO_TITLES.get(relative_path, source_title)
+    title = escape(title_value)
+    if title_match:
+        html = html[:title_match.start()] + f"<title>{title}</title>" + html[title_match.end():]
     description = SEO_DESCRIPTIONS.get(relative_path)
     if description is None:
         description_match = re.search(
