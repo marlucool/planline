@@ -7826,3 +7826,11 @@ body[data-page="drawing"] .workspace > .drawing-panel {
 @media(max-width:760px){.seo-grid{grid-template-columns:1fr}.seo-two-column{grid-template-columns:1fr}.seo-main{padding-top:24px}.seo-hero{padding:28px 0 34px}}
 
 .seo-top-context{margin-left:auto;color:var(--app-muted);font-size:12px;font-weight:550;letter-spacing:.02em}
+
+.seo-example-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.seo-example-card{min-width:0;margin:0;overflow:hidden;border:1px solid var(--app-border);border-radius:16px;background:var(--app-panel)}
+.seo-example-card img{display:block;width:100%;height:300px;object-fit:contain;background:var(--app-panel-soft)}
+.seo-example-card figcaption{display:grid;gap:5px;padding:16px 18px}
+.seo-example-card figcaption strong{font-size:14px}
+.seo-example-card figcaption span{color:var(--app-muted);font-size:12px;line-height:1.55}
+@media(max-width:760px){.seo-example-grid{grid-template-columns:1fr}.seo-example-card img{height:auto;max-height:360px}}
