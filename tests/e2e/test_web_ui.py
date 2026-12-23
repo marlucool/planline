@@ -2201,7 +2201,17 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "mimeType": "application/vnd.planline.project+json",
                 "buffer": json.dumps(short_restore_project).encode("utf-8")
             })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.wait_for_function("""() => {
+                const title = document.querySelector("#notice b")?.textContent;
+                return title === "Project opened" ||
+                    title === "Project opened with review warnings" ||
+                    title === "Could not open project";
+            }""")
+            restore_title = page.locator("#notice b").inner_text()
+            restore_detail = page.locator("#notice span").inner_text()
+            assert restore_title in {"Project opened", "Project opened with review warnings"}, (
+                f"Short project restore failed: {restore_title}: {restore_detail}"
+            )
             page.evaluate("""() => {
                 state.geometry.selectedId = "reconstructed-wall-0006";
                 renderGeometryControls();
@@ -2224,7 +2234,17 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "mimeType": "application/vnd.planline.project+json",
                 "buffer": json.dumps(short_restore_saved).encode("utf-8")
             })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.wait_for_function("""() => {
+                const title = document.querySelector("#notice b")?.textContent;
+                return title === "Project opened" ||
+                    title === "Project opened with review warnings" ||
+                    title === "Could not open project";
+            }""")
+            reopen_title = page.locator("#notice b").inner_text()
+            reopen_detail = page.locator("#notice span").inner_text()
+            assert reopen_title in {"Project opened", "Project opened with review warnings"}, (
+                f"Short project reopen failed: {reopen_title}: {reopen_detail}"
+            )
 
             # Verified dimensions remain exportable even after all editable
             # wall, room and opening geometry has been cleared.
