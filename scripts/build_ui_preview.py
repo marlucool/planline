@@ -264,6 +264,9 @@ def prepare_page(source: Path, destination: Path) -> set[str]:
         if raw_path.startswith(("http://", "https://", "data:", "#")):
             continue
         path = raw_path.split("?", 1)[0].split("#", 1)[0]
+        if path.startswith("docs/"):
+            # The docs tree is copied by build_preview after the workspace pages.
+            continue
         if path.endswith((".css", ".js", ".svg", ".png", ".webp", ".woff", ".woff2")):
             dependencies.add(path.lstrip("/"))
     dependencies.update(SHARED_ASSETS)
