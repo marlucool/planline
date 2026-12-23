@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10171e">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Explore Planline, a local-first floor-plan digitisation tool for scanned architectural drawings. Review wall detection, dimension OCR and editable DXF drafts before using the Windows application.">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/planline-ui.css">
+  <script src="/preview.js" defer></script>
+  <title>Planline — Scanned Floor Plan Digitisation to CAD</title>
+</head>
+<body class="seo-page">
+  <a class="skip-link" href="#mainContent">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="/dashboard" aria-label="Planline home"><img class="brand-mark" src="/icon.svg" alt=""><span>planline<span class="brand-dot">.</span></span></a>
+    <div class="top-meta"><span class="local-dot" aria-hidden="true"></span><span>Local-first floor-plan digitisation</span></div>
+    <nav class="top-links" aria-label="Primary navigation">
+      <a class="repo-link" href="/dashboard">Preview</a>
+      <a class="repo-link" href="/drawing">Drawing workspace</a>
+      <a class="repo-link" href="/documentation">Documentation</a>
+      <a class="repo-link" href="https://github.com/marlucool/planline">GitHub</a>
+    </nav>
+  </header>
+  <main id="mainContent" class="seo-main">
+    <section class="seo-hero">
+      <p class="eyebrow">LOCAL-FIRST ARCHITECTURAL WORKFLOW</p>
+      <h1>Turn scanned floor plans into editable CAD drafts.</h1>
+      <p class="seo-lede">Planline helps you inspect architectural drawing scans and PDFs, find likely walls and dimension regions, verify measurements, and build editable 2D geometry for review and DXF export.</p>
+      <div class="seo-actions">
+        <a class="primary-button" href="https://github.com/marlucool/planline/releases/latest">Download Planline for Windows <span aria-hidden="true">→</span></a>
+        <a class="toolbar-button" href="/dashboard">Explore the static interface preview</a>
+      </div>
+      <p class="seo-preview-note"><strong>Preview notice:</strong> This website preview uses sample data. Uploads, OCR, model inference, project saving and CAD export are disabled here. Install the Windows application to process your own drawings.</p>
+    </section>
+
+    <section class="seo-section" aria-labelledby="workflowTitle">
+      <div class="seo-section-heading">
+        <p class="eyebrow">HOW IT WORKS</p>
+        <h2 id="workflowTitle">A reviewable floor-plan digitisation workflow</h2>
+      </div>
+      <div class="seo-grid">
+        <article class="seo-card"><span>01 / DETECT</span><h3>Find drawing regions</h3><p>Import a PNG, JPG, TIFF, WEBP or PDF. Planline proposes wall, dimension-line and dimension-value regions for inspection.</p></article>
+        <article class="seo-card"><span>02 / VERIFY</span><h3>Read and check dimensions</h3><p>Use local OCR assistance for dimension crops, inspect the original text, confirm the relevant line and wall span, and check measurement consistency.</p></article>
+        <article class="seo-card"><span>03 / DRAFT</span><h3>Edit geometry and export</h3><p>Draw or adjust walls and rooms, review dimension-driven wall-face drafts, save a portable project, and export editable DXF/SVG linework.</p></article>
+      </div>
+    </section>
+
+    <section class="seo-section seo-two-column">
+      <div>
+        <p class="eyebrow">DESIGNED FOR LOCAL WORK</p>
+        <h2>Keep the drawing workflow on your own computer</h2>
+        <p>Planline is a local-first Windows desktop application. The drawing workspace and optional OCR Studio run with the application's local service; the public Pages preview is only a static demonstration of the interface.</p>
+        <p>That makes Planline worth evaluating for workflows where teams want to inspect source drawings, review suggestions and retain control over project files rather than rely on a public file-conversion website.</p>
+      </div>
+      <aside class="seo-card seo-limits">
+        <p class="eyebrow">IMPORTANT LIMITATIONS</p>
+        <h3>Drafting assistance, not certified CAD</h3>
+        <p>Detection, OCR and dimension associations are suggestions until checked. Automatic wall topology, complete door/window reconstruction, arbitrary diagonal geometry and certified measured output are not implemented. Review every result against the source before using it in professional work.</p>
+        <p>Native DWG conversion requires the optional ODA File Converter. DXF export is available without it.</p>
+      </aside>
+    </section>
+
+    <section class="seo-bottom">
+      <p class="eyebrow">TRY THE WORKFLOW</p>
+      <h2>Explore Planline, then test it against a real drawing.</h2>
+      <p>Start with the interface preview and documentation, then download the Windows installer when you are ready to evaluate the local application.</p>
+      <div class="seo-actions">
+        <a class="primary-button" href="/dashboard">Open interface preview <span aria-hidden="true">→</span></a>
+        <a class="toolbar-button" href="https://github.com/marlucool/planline">View source on GitHub</a>
+        <a class="toolbar-button" href="https://github.com/marlucool/planline/releases/latest">Windows release v0.1.3</a>
+      </div>
+    </section>
+    <footer><span>PLANLINE · SCANNED FLOOR PLAN DIGITISATION</span><span><a href="/dashboard">Interface preview</a> · <a href="/documentation">Documentation</a> · <a href="https://github.com/marlucool/planline">GitHub repository</a></span></footer>
+  </main>
+</body>
+</html>
