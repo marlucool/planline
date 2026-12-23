@@ -343,6 +343,7 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     assert '<meta property="og:site_name" content="Planline">' in dashboard
     assert '<meta name="twitter:card" content="summary_large_image">' in dashboard
     assert '"@type":"SoftwareApplication"' in dashboard
+    assert 'href="about.html">About Planline</a>' in dashboard
     project_file = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Planline.Setup.csproj"
     project_version = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project_file.read_text(encoding="utf-8")).group(1)
     assert f'"softwareVersion":"{project_version}"' in dashboard
