@@ -273,7 +273,16 @@ def test_update_installation_uses_a_single_release_metadata_snapshot(
         "_download_asset",
         lambda url, _destination: download_urls.append(url) or checksum,
     )
-    monkeypatch.setattr(updater.os, "name", "nt")
+    real_os = updater.os
+
+    class WindowsOsProxy:
+        name = "nt"
+
+        def __getattr__(self, name: str):
+            return getattr(real_os, name)
+
+    # Do not mutate the shared os module: pathlib and pytest use it globally.
+    monkeypatch.setattr(updater, "os", WindowsOsProxy())
     monkeypatch.setenv("PLANLINE_INSTALL_DIR", str(tmp_path / "installed"))
     monkeypatch.setenv("PLANLINE_LAUNCHER_PID", "1234")
     monkeypatch.setenv("PLANLINE_DATA_DIR", str(tmp_path / "data"))
