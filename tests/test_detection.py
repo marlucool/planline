@@ -152,3 +152,88 @@ def test_tile_limit_falls_back_to_bounded_full_page_inference(monkeypatch):
     assert detector.calls[0]["imgsz"] == 640
     assert len(detector.calls) == 1
     assert rows[0]["bbox"]["x1"] == 10
+
+def test_partial_wall_boxes_from_overlapping_tiles_are_merged_across_the_seam():
+    # Same wall seen from adjacent 1280px tiles. Partial predictions overlap
+    # substantially but fall below ordinary duplicate suppression thresholds.
+    image = np.zeros((1200, 2200, 3), dtype=np.uint8)
+    detector = TileDetector([
+        Result([[900, 300, 1275, 340]], [0], [0.82]),
+        # The right tile starts at x=1024; map this local box into page pixels.
+        Result([[0, 300, 375, 340]], [0], [0.91]),
+    ])
+
+    rows, metadata = detection.detect_regions(detector, image, 0.3, serialize)
+
+    assert metadata["strategy"] == "overlapping_tiles"
+    assert len(rows) == 1
+    assert rows[0]["bbox"] == {
+        "x1": 900.0, "y1": 300.0, "x2": 1399.0, "y2": 340.0,
+        "width": 499.0, "height": 40.0,
+    }
+    assert rows[0]["confidence"] == pytest.approx(0.91)
+    assert "_tile_window" not in rows[0]
+
+
+def test_relaxed_wall_overlap_does_not_merge_boxes_away_from_tile_edges():
+    windows = [(0, 0, 1280, 1200), (1024, 0, 2200, 1200)]
+    detections = [
+        {
+            "id": "left-wall",
+            "class_name": "wall",
+            "confidence": 0.9,
+            "bbox": {"x1": 1100, "y1": 300, "x2": 1200, "y2": 340, "width": 100, "height": 40},
+            "centre": {"x": 1150, "y": 320},
+            "_tile_window": windows[0],
+        },
+        {
+            "id": "right-wall",
+            "class_name": "wall",
+            "confidence": 0.8,
+            "bbox": {"x1": 1137, "y1": 300, "x2": 1237, "y2": 340, "width": 100, "height": 40},
+            "centre": {"x": 1187, "y": 320},
+            "_tile_window": windows[1],
+        },
+    ]
+
+    merged = detection.merge_tile_detections(detections)
+
+    assert len(merged) == 2
+    assert [item["id"] for item in merged] == ["det-001", "det-002"]
+
+def _seam_wall(identifier, confidence, bbox, window):
+    x1, y1, x2, y2 = bbox
+    return {
+        "id": identifier, "class_name": "wall", "confidence": confidence,
+        "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "width": x2-x1, "height": y2-y1},
+        "centre": {"x": (x1+x2)/2, "y": (y1+y2)/2},
+        "_tile_window": window,
+    }
+
+
+def test_wall_spanning_three_tiles_keeps_all_fragment_provenance():
+    windows = [(0,0,1280,1200),(1024,0,2304,1200),(2048,0,3200,1200)]
+    fragments = [
+        _seam_wall("a", .95, (900,300,1275,340), windows[0]),
+        _seam_wall("b", .90, (1024,300,2304,340), windows[1]),
+        _seam_wall("c", .85, (2048,300,2400,340), windows[2]),
+    ]
+    merged = detection.merge_tile_detections(fragments)
+    assert len(merged) == 1
+    assert merged[0]["bbox"] == {"x1":900,"y1":300,"x2":2400,"y2":340,"width":1500,"height":40}
+    assert "_tile_window" not in merged[0]
+    assert "_tile_fragments" not in merged[0]
+
+
+def test_bridging_wall_fragment_coalesces_all_matching_retained_groups():
+    windows = [(0,0,1280,1200),(1024,0,2304,1200),(2048,0,3200,1200)]
+    fragments = [
+        _seam_wall("a", .95, (900,300,1275,340), windows[0]),
+        _seam_wall("c", .90, (2048,300,2400,340), windows[2]),
+        _seam_wall("b", .85, (1024,300,2304,340), windows[1]),
+    ]
+    merged = detection.merge_tile_detections(fragments)
+    assert len(merged) == 1
+    assert merged[0]["bbox"] == {"x1":900,"y1":300,"x2":2400,"y2":340,"width":1500,"height":40}
+    assert merged[0]["confidence"] == pytest.approx(.95)
+
