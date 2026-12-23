@@ -123,6 +123,17 @@ def _site_url(relative_path: str) -> str:
     return f"{SITE_BASE_URL}/{quote(relative_path, safe='/._-')}"
 
 
+def _application_version() -> str:
+    """Read the packaged app version so SoftwareApplication metadata cannot go stale."""
+    project_path = ROOT / "packaging" / "windows" / "Planline.Setup.csproj"
+    try:
+        project = project_path.read_text(encoding="utf-8")
+    except OSError:
+        return "0.0.0"
+    match = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project)
+    return match.group(1).strip() if match else "0.0.0"
+
+
 def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False) -> str:
     """Add canonical, social and crawler metadata only to generated static pages."""
     title_match = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)
@@ -176,7 +187,7 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
             "name": "Planline",
             "applicationCategory": "DesignApplication",
             "operatingSystem": "Windows 10, Windows 11",
-            "softwareVersion": "0.1.3",
+            "softwareVersion": _application_version(),
             "description": SEO_DESCRIPTIONS["about.html"],
             "url": _site_url("about.html"),
             "downloadUrl": "https://github.com/marlucool/planline/releases/latest",
@@ -225,11 +236,12 @@ def _write_robots_and_sitemap(output_dir: Path) -> None:
         + "\n</urlset>\n"
     )
     (output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
+    # On GitHub Pages project sites this file is served under /planline/robots.txt;
+    # it cannot replace the account host's /robots.txt. Keep it informational and
+    # rely on page-level noindex tags plus sitemap exclusion for PRs and archives.
     (output_dir / "robots.txt").write_text(
         "User-agent: *\n"
-        "Allow: /planline/\n"
-        "Disallow: /planline/pr-preview/\n"
-        "Disallow: /planline/docs/archive/\n\n"
+        "Allow: /\n\n"
         f"Sitemap: {SITE_BASE_URL}/sitemap.xml\n",
         encoding="utf-8",
     )
