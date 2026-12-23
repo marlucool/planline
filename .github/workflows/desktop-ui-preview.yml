@@ -133,7 +133,7 @@ jobs:
             done
 
             destination="$GITHUB_WORKSPACE/_site/pr-preview/$number"
-            PYTHONPATH="$tmp" python "$tmp/scripts/build_ui_preview.py" --output "$destination"
+            PYTHONPATH="$tmp" python "$tmp/scripts/build_ui_preview.py" --output "$destination" --noindex
             for page in index.html drawing.html ocr.html settings.html architecture.html documentation/index.html; do
               test -s "$destination/$page"
             done
