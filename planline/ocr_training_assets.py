@@ -86,6 +86,22 @@ def training_assets_usage_lock(
             _ASSET_USE_LOCK.release()
 
 
+def _canonical_asset_path_key(value: Path | str) -> str:
+    """Canonicalise a user-selected asset path for equality checks only.
+
+    This helper does not open, create, delete or otherwise operate on the
+    supplied path. realpath preserves symlink-aware comparisons, while
+    normcase accounts for case-insensitive Windows paths.
+    """
+    try:
+        raw_path = os.fspath(value)
+    except TypeError as exc:
+        raise ValueError("Training asset paths must be filesystem path strings.") from exc
+    if not isinstance(raw_path, str) or not raw_path or "\\x00" in raw_path:
+        raise ValueError("Training asset paths must be non-empty text paths.")
+    return os.path.normcase(os.path.realpath(os.path.expanduser(raw_path)))
+
+
 def classify_managed_training_asset_pair(
     source_dir: Path | str,
     weights_path: Path | str,
@@ -98,24 +114,26 @@ def classify_managed_training_asset_pair(
         raise ValueError("model_variant must be mobile or server.")
 
     managed_root = root or training_assets_root()
-    source_path = Path(source_dir).expanduser().resolve()
-    checkpoint_path = Path(weights_path).expanduser().resolve()
+    source_key = _canonical_asset_path_key(source_dir)
+    checkpoint_key = _canonical_asset_path_key(weights_path)
     variant_paths = {
         variant: _paths(managed_root, variant)
         for variant in MODEL_VARIANTS
     }
-    managed_source_path = variant_paths[model_variant]["source_dir"].resolve()
+    managed_source_key = _canonical_asset_path_key(
+        variant_paths[model_variant]["source_dir"].resolve()
+    )
     managed_weights_by_variant = {
-        variant: paths["weights_path"].resolve()
+        variant: _canonical_asset_path_key(paths["weights_path"].resolve())
         for variant, paths in variant_paths.items()
     }
 
-    source_is_managed = source_path == managed_source_path
+    source_is_managed = source_key == managed_source_key
     managed_checkpoint_variant = next(
         (
             variant
-            for variant, path in managed_weights_by_variant.items()
-            if checkpoint_path == path
+            for variant, key in managed_weights_by_variant.items()
+            if checkpoint_key == key
         ),
         None,
     )
