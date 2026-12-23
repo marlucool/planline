@@ -50,7 +50,7 @@ def _to_grayscale(image: np.ndarray) -> np.ndarray:
         return image.astype(np.uint8) * 255
     if not (np.issubdtype(image.dtype, np.integer) or np.issubdtype(image.dtype, np.floating)):
         raise ValueError("The image dtype must be numeric.")
-    values = np.nan_to_num(image, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    values = np.nan_to_num(image, copy=True, nan=0.0, posinf=0.0, neginf=0.0)
     if np.issubdtype(image.dtype, np.unsignedinteger):
         scale = 255.0 / float(np.iinfo(image.dtype).max)
         return np.clip(values.astype(np.float32) * scale, 0, 255).astype(np.uint8)
