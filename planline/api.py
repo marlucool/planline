@@ -7,6 +7,7 @@ automatically; users can explicitly save portable project files. Multipart parsi
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib.util
 import hmac
@@ -18,7 +19,8 @@ import math
 import sys
 import tempfile
 import warnings
-from functools import lru_cache
+import weakref
+from functools import lru_cache, wraps
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from threading import Lock
@@ -32,6 +34,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 try:
     from ezdxf.addons import odafc
@@ -70,6 +73,291 @@ app = FastAPI(
 )
 logger = logging.getLogger(__name__)
 _model_lock = Lock()
+# PyMuPDF is not thread-safe; this lock covers every PDF open/render/close
+# performed through decode_upload, including the OCR Studio route.
+_pdf_decode_lock = Lock()
+
+# The local API runs one event loop per process. Keying the lock by loop keeps
+# TestClient instances isolated while production analysis remains single-flight.
+_analysis_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Lock
+] = weakref.WeakKeyDictionary()
+_analysis_locks_guard = Lock()
+
+
+def _analysis_lock_for_current_loop() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    with _analysis_locks_guard:
+        lock = _analysis_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            _analysis_locks[loop] = lock
+        return lock
+
+
+def _single_flight_analysis(function: Any) -> Any:
+    """Queue analyses asynchronously before they consume worker or image memory."""
+    @wraps(function)
+    async def wrapped(*args: Any, **kwargs: Any) -> Any:
+        async with _analysis_lock_for_current_loop():
+            return await function(*args, **kwargs)
+
+    return wrapped
+
+
+# The desktop service binds to loopback. Validate browser origins and cap the
+# complete request body before Starlette parses and spools multipart parts.
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_DEFAULT_REQUEST_BODY_LIMIT = 16 * 1024 * 1024
+_MULTIPART_BODY_OVERHEAD_BYTES = 2 * 1024 * 1024
+_MAX_OCR_ARCHIVE_UPLOAD_BYTES = 100 * 1024 * 1024
+_MAX_OCR_REVIEW_SOURCE_BYTES = 25 * 1024 * 1024
+_MAX_OCR_REVIEW_METADATA_BYTES = 2 * 1024 * 1024
+
+
+class LocalApiRequestGuardMiddleware:
+    """Validate the local browser boundary and cap streamed request bodies."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    @staticmethod
+    def _reject(send: Any, status: int, detail: str) -> Any:
+        async def response() -> None:
+            body = detail.encode("utf-8")
+            await send({
+                "type": "http.response.start",
+                "status": status,
+                "headers": [
+                    (b"content-type", b"text/plain; charset=utf-8"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                    (b"cache-control", b"no-store"),
+                ],
+            })
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+        return response()
+
+    @staticmethod
+    def _request_rejection(
+        scope: dict[str, Any],
+        headers: dict[str, str],
+    ) -> tuple[int, str] | None:
+        """Return a rejection reason for a request outside the local app boundary."""
+        server = scope.get("server") or ("", 0)
+        host_header = headers.get("host") or str(server[0])
+        try:
+            parsed_host = urlsplit("//" + host_header)
+            host = (parsed_host.hostname or "").lower().rstrip(".")
+            _ = parsed_host.port
+        except ValueError:
+            return 400, "Invalid Host header for the local Planline API."
+
+        client = scope.get("client") or ("", 0)
+        client_host = str(client[0]).lower()
+        try:
+            client_is_loopback = ipaddress.ip_address(client_host).is_loopback
+        except ValueError:
+            # Starlette's ASGI test transport uses this reserved synthetic peer
+            # together with the reserved synthetic Host.
+            client_is_loopback = client_host == "testclient" and host == "testserver"
+        if not client_is_loopback:
+            return 403, "The Planline API accepts connections only from this computer."
+
+        test_client = host == "testserver" and client_is_loopback
+        if (
+            not host_header
+            or (host not in _LOOPBACK_HOSTS and not test_client)
+            or parsed_host.path
+            or parsed_host.query
+            or parsed_host.fragment
+            or parsed_host.username is not None
+            or parsed_host.password is not None
+        ):
+            return 400, "Invalid Host header for the local Planline API."
+
+        origin = headers.get("origin")
+        if origin:
+            try:
+                parsed_origin = urlsplit(origin)
+                origin_host = (parsed_origin.hostname or "").lower().rstrip(".")
+                _ = parsed_origin.port
+            except ValueError:
+                parsed_origin = None
+                origin_host = ""
+
+            origin_allowed_host = origin_host in _LOOPBACK_HOSTS or (
+                test_client and origin_host == "testserver"
+            )
+            if (
+                parsed_origin is None
+                or not origin_allowed_host
+                or parsed_origin.scheme != scope.get("scheme", "http")
+                or parsed_origin.netloc.casefold() != host_header.casefold()
+                or parsed_origin.username is not None
+                or parsed_origin.password is not None
+                or parsed_origin.path not in {"", "/"}
+                or parsed_origin.query
+                or parsed_origin.fragment
+            ):
+                return 403, "Cross-origin requests are not allowed by the local Planline API."
+
+        method = str(scope.get("method", "GET")).upper()
+        if method in {"POST", "PUT", "PATCH", "DELETE"} and not origin and not test_client:
+            return 403, "State-changing requests must include a same-origin Origin header."
+
+        fetch_site = headers.get("sec-fetch-site", "").casefold()
+        if fetch_site and fetch_site not in {"same-origin", "none"}:
+            return 403, "Cross-site browser requests are not allowed by the local Planline API."
+        return None
+
+    @staticmethod
+    def _session_rejection(
+        method: str,
+        headers: dict[str, str],
+        token: str | None,
+    ) -> tuple[int, str] | None:
+        """Require the per-launch HttpOnly session cookie for API mutations."""
+        if not token or method.upper() not in {"POST", "PUT", "PATCH", "DELETE"}:
+            return None
+        raw_cookie = headers.get("cookie", "")
+        if raw_cookie.count("planline_local_session=") != 1:
+            return 403, "The local Planline session is missing or invalid."
+        cookies = SimpleCookie()
+        try:
+            cookies.load(raw_cookie)
+        except CookieError:
+            return 403, "The local Planline session is missing or invalid."
+        session_cookie = cookies.get("planline_local_session")
+        if session_cookie is None or not hmac.compare_digest(
+            session_cookie.value.encode("utf-8"), token.encode("utf-8")
+        ):
+            return 403, "The local Planline session is missing or invalid."
+        return None
+
+    @staticmethod
+    def _body_limit(method: str, path: str) -> int:
+        if method not in {"POST", "PUT", "PATCH"}:
+            return _DEFAULT_REQUEST_BODY_LIMIT
+        if path == "/api/ocr/recognize-review" or path.endswith("/import-review"):
+            return (
+                _MAX_OCR_REVIEW_SOURCE_BYTES
+                + _MAX_OCR_REVIEW_METADATA_BYTES
+                + _MULTIPART_BODY_OVERHEAD_BYTES
+            )
+        if path == "/api/analyze" or path.endswith("/samples"):
+            return MAX_UPLOAD_BYTES + _MULTIPART_BODY_OVERHEAD_BYTES
+        if path.endswith("/import-archive"):
+            return _MAX_OCR_ARCHIVE_UPLOAD_BYTES + _MULTIPART_BODY_OVERHEAD_BYTES
+        return _DEFAULT_REQUEST_BODY_LIMIT
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        raw_headers: dict[str, str] = {}
+        security_sensitive_headers = {"host", "origin", "content-length", "sec-fetch-site", "cookie"}
+        for raw_name, raw_value in scope.get("headers", []):
+            name = raw_name.decode("latin-1").lower()
+            if name in security_sensitive_headers and name in raw_headers:
+                await self._reject(send, 400, f"Duplicate {name} header.")
+                return
+            raw_headers[name] = raw_value.decode("latin-1")
+
+        method = scope.get("method", "GET").upper()
+        rejection = self._request_rejection(scope, raw_headers)
+        if rejection is not None:
+            await self._reject(send, *rejection)
+            return
+
+        application = scope.get("app")
+        app_state = getattr(application, "state", None)
+        session_token = getattr(app_state, "local_api_token", None)
+        if not isinstance(session_token, str) or not session_token:
+            session_token = None
+        rejection = self._session_rejection(method, raw_headers, session_token)
+        if rejection is not None:
+            await self._reject(send, *rejection)
+            return
+
+        body_limit = self._body_limit(method, scope.get("path", ""))
+        content_length = raw_headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_length = int(content_length)
+            except ValueError:
+                await self._reject(send, 400, "Invalid Content-Length header.")
+                return
+            if declared_length < 0:
+                await self._reject(send, 400, "Invalid Content-Length header.")
+                return
+            if declared_length > body_limit:
+                await self._reject(send, 413, "Request body exceeds the local Planline API limit.")
+                return
+
+        # Buffer to a bounded spooled file, not an unbounded multipart upload.
+        # The parser may spool individual parts later, but only after the whole
+        # request has passed this aggregate body limit.
+        body_store = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+        body_size = 0
+        try:
+            message_count = 0
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                if message["type"] != "http.request":
+                    continue
+                chunk = message.get("body", b"")
+                body_size += len(chunk)
+                message_count += 1
+                if body_size > body_limit or message_count > 100_000:
+                    await self._reject(send, 413, "Request body exceeds the local Planline API limit.")
+                    return
+                body_store.write(chunk)
+                if not message.get("more_body", False):
+                    break
+
+            body_store.seek(0)
+            empty_body_pending = body_size == 0
+
+            async def replay_receive() -> dict[str, Any]:
+                nonlocal empty_body_pending
+                if empty_body_pending:
+                    empty_body_pending = False
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                chunk = body_store.read(64 * 1024)
+                if chunk:
+                    position = body_store.tell()
+                    body_store.seek(0, 2)
+                    more_body = position < body_store.tell()
+                    body_store.seek(position)
+                    return {"type": "http.request", "body": chunk, "more_body": more_body}
+                return await receive()
+
+            response_send = send
+            if session_token and method == "GET" and scope.get("path") in {"/", "/index.html"}:
+                async def set_session_cookie(message: dict[str, Any]) -> None:
+                    if message.get("type") == "http.response.start":
+                        headers = list(message.get("headers", []))
+                        cookie = (
+                            "planline_local_session=" + session_token +
+                            "; Path=/; HttpOnly; SameSite=Strict"
+                        ).encode("ascii")
+                        headers.append((b"set-cookie", cookie))
+                        headers.append((b"cache-control", b"no-store"))
+                        message = {**message, "headers": headers}
+                    await send(message)
+                response_send = set_session_cookie
+
+            await self.app(scope, replay_receive, response_send)
+        finally:
+            body_store.close()
+
+
+
+app.add_middleware(LocalApiRequestGuardMiddleware)
+
 
 # The desktop service binds to loopback. Validate browser origins and cap the
 # complete request body before Starlette parses and spools multipart parts.
@@ -342,6 +630,26 @@ def get_detector() -> Any:
     return YOLO(str(DETECTOR_PATH))
 
 
+def _detect_regions_serialized(
+    image: np.ndarray,
+    confidence_threshold: float,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load the detector and run inference under the model lock.
+
+    The caller runs this synchronous function in Starlette's worker pool so
+    model construction and inference cannot block the ASGI event loop.
+    """
+    with _model_lock:
+        detector = get_detector()
+        return detect_regions(
+            detector,
+            image,
+            confidence_threshold,
+            serialise_detections,
+        )
+
+
+
 def _check_dimensions(width: int, height: int) -> None:
     if height <= 0 or width <= 0:
         raise ValueError("The drawing has invalid image dimensions.")
@@ -421,45 +729,46 @@ def decode_upload(data: bytes, filename: str, page_index: int = 0) -> tuple[np.n
     except ImportError as exc:
         raise RuntimeError("PDF support requires PyMuPDF.") from exc
 
-    try:
-        document = fitz.open(stream=data, filetype="pdf")
-    except Exception as exc:
-        raise ValueError("The PDF is damaged, encrypted or unreadable.") from exc
+    with _pdf_decode_lock:
+        try:
+            document = fitz.open(stream=data, filetype="pdf")
+        except Exception as exc:
+            raise ValueError("The PDF is damaged, encrypted or unreadable.") from exc
 
-    try:
-        if document.is_encrypted:
-            raise ValueError("Password-protected PDFs are not supported.")
-        if document.page_count < 1:
-            raise ValueError("The PDF contains no pages.")
-        if page_index < 0 or page_index >= document.page_count:
-            raise ValueError(
-                f"Page {page_index + 1} is outside this PDF. "
-                f"Choose a page from 1 to {document.page_count}."
+        try:
+            if document.is_encrypted:
+                raise ValueError("Password-protected PDFs are not supported.")
+            if document.page_count < 1:
+                raise ValueError("The PDF contains no pages.")
+            if page_index < 0 or page_index >= document.page_count:
+                raise ValueError(
+                    f"Page {page_index + 1} is outside this PDF. "
+                    f"Choose a page from 1 to {document.page_count}."
+                )
+
+            page = document.load_page(page_index)
+            rect = page.rect
+            page_area = max(float(rect.width * rect.height), 1.0)
+            scale = min(2.0, (MAX_IMAGE_PIXELS / page_area) ** 0.5)
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+            channels = pixmap.n
+            raster = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(
+                pixmap.height, pixmap.width, channels
             )
-
-        page = document.load_page(page_index)
-        rect = page.rect
-        page_area = max(float(rect.width * rect.height), 1.0)
-        scale = min(2.0, (MAX_IMAGE_PIXELS / page_area) ** 0.5)
-        pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-        channels = pixmap.n
-        raster = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(
-            pixmap.height, pixmap.width, channels
-        )
-        if channels == 4:
-            image = cv2.cvtColor(raster, cv2.COLOR_RGBA2BGR)
-        elif channels == 3:
-            image = cv2.cvtColor(raster, cv2.COLOR_RGB2BGR)
-        else:
-            image = cv2.cvtColor(raster, cv2.COLOR_GRAY2BGR)
-        _check_image_size(image)
-        return image, {
-            "source_type": "pdf",
-            "page_count": document.page_count,
-            "page_index": page_index,
-        }
-    finally:
-        document.close()
+            if channels == 4:
+                image = cv2.cvtColor(raster, cv2.COLOR_RGBA2BGR)
+            elif channels == 3:
+                image = cv2.cvtColor(raster, cv2.COLOR_RGB2BGR)
+            else:
+                image = cv2.cvtColor(raster, cv2.COLOR_GRAY2BGR)
+            _check_image_size(image)
+            return image, {
+                "source_type": "pdf",
+                "page_count": document.page_count,
+                "page_index": page_index,
+            }
+        finally:
+            document.close()
 
 
 def serialise_detections(result: Any, image_shape: tuple[int, ...]) -> list[dict[str, Any]]:
@@ -804,6 +1113,7 @@ def export_manual_geometry_dwg_endpoint(
 
 
 @app.post("/api/analyze")
+@_single_flight_analysis
 async def analyze_drawing(
     file: UploadFile = File(...),
     confidence_threshold: float = Form(0.25),
@@ -840,7 +1150,12 @@ async def analyze_drawing(
         raise HTTPException(status_code=413, detail="Upload limit is 25 MB.")
 
     try:
-        image, source_info = decode_upload(data, filename, page_index=page_index)
+        image, source_info = await run_in_threadpool(
+            decode_upload,
+            data,
+            filename,
+            page_index=page_index,
+        )
     except OverflowError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except ValueError as exc:
@@ -848,20 +1163,19 @@ async def analyze_drawing(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    processed_image = apply_image_adjustments(image, brightness=brightness, contrast=contrast)
+    processed_image = await run_in_threadpool(
+        apply_image_adjustments,
+        image,
+        brightness=brightness,
+        contrast=contrast,
+    )
 
     try:
-        # Serialize lazy model construction as well as inference. lru_cache
-        # protects its cache bookkeeping, but concurrent first calls can still
-        # execute the wrapped loader more than once.
-        with _model_lock:
-            detector = get_detector()
-            detections, inference_info = detect_regions(
-                detector,
-                processed_image,
-                confidence_threshold,
-                serialise_detections,
-            )
+        detections, inference_info = await run_in_threadpool(
+            _detect_regions_serialized,
+            processed_image,
+            confidence_threshold,
+        )
     except HTTPException:
         raise
     except FileNotFoundError as exc:
@@ -922,6 +1236,10 @@ async def analyze_drawing(
         notes.append(
             f"Only the first {MAX_DIMENSION_CROPS} dimension-value candidates include review crops."
         )
+    preview_data_url = await run_in_threadpool(
+        make_preview_data_url,
+        processed_image,
+    )
     if source_info.get("note"):
         notes.append(source_info["note"])
 
@@ -930,7 +1248,7 @@ async def analyze_drawing(
         "source": source_info,
         "image": {"width": width, "height": height},
         "preprocessing": {"brightness": brightness, "contrast": contrast, "method": "linear_intensity_only"},
-        "preview_data_url": make_preview_data_url(processed_image),
+        "preview_data_url": preview_data_url,
         "counts": counts,
         "confidence_threshold": confidence_threshold,
         "inference": inference_info,
