@@ -756,6 +756,7 @@ def test_training_route_automatically_provisions_missing_asset_paths(
     monkeypatch.setattr(ocr_studio_api, "_require_supported_paddle_python", lambda: None)
     monkeypatch.setattr(ocr_studio_api, "_paddle_gpu_available", lambda: False)
     monkeypatch.setattr(ocr_studio_api, "_dataset_dir", lambda dataset_id: tmp_path)
+    monkeypatch.setattr(ocr_studio_api, "validate_dataset", lambda _path: {"splits_present": True})
     prepared = {
         "paddleocr_dir": str(tmp_path / "PaddleOCR"),
         "pretrained_model": str(tmp_path / "model.pdparams"),
