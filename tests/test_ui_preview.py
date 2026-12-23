@@ -337,11 +337,13 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     assert '<link rel="canonical" href="https://marlucool.github.io/planline/">' in dashboard
     assert '<meta property="og:type" content="website">' in dashboard
     assert '<meta property="og:site_name" content="Planline">' in dashboard
-    assert '<meta name="twitter:card" content="summary">' in dashboard
+    assert '<meta name="twitter:card" content="summary_large_image">' in dashboard
     assert '"@type":"SoftwareApplication"' in dashboard
     assert '<link rel="canonical" href="https://marlucool.github.io/planline/about.html">' in about
     assert '<meta property="og:title" content="Planline — Scanned Floor Plan Digitisation to CAD">' in about
     assert '<meta name="description"' in documentation
+    assert "<title>Planline | Scanned Floor Plan Digitisation to CAD</title>" in dashboard
+    assert "<title>Planline — Projects</title>" in (Path(__file__).resolve().parents[1] / "web" / "dashboard.html").read_text(encoding="utf-8")
     assert '<link rel="canonical" href="https://marlucool.github.io/planline/documentation/index.html">' in documentation
 
     robots = (output / "robots.txt").read_text(encoding="utf-8")
@@ -410,6 +412,10 @@ def test_search_metadata_is_canonical_social_and_scoped_to_public_content(tmp_pa
 def test_pull_request_preview_noindexes_every_generated_content_page(tmp_path: Path) -> None:
     output = build_preview(tmp_path / "pr-preview" / "12", noindex=True)
     for page in output.rglob("*.html"):
+        # Original supporting files are copied under docs/ for download and
+        # reference. They are not generated site pages and may contain legacy HTML.
+        if page.relative_to(output).parts[0] == "docs":
+            continue
         html = page.read_text(encoding="utf-8")
         assert 'name="robots" content="noindex, nofollow"' in html, page.relative_to(output)
         assert '<link rel="canonical"' in html
