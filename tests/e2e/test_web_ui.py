@@ -946,6 +946,86 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator(".constraint-value").nth(1).input_value() == "2685"
             assert not page.locator(".constraint-verified").nth(1).is_checked()
 
+            # Old v1 projects may contain higher manual IDs than their saved
+            # counters. Restore must scan existing IDs before allocating more.
+            legacy_counter_project = json.loads(json.dumps(project_payload))
+            legacy_counter_project["geometry"][0]["id"] = "manual-wall-009"
+            legacy_counter_project["rooms"][0]["id"] = "manual-room-007"
+            legacy_counter_project["geometry_next_id"] = 1
+            legacy_counter_project["room_next_id"] = 1
+            legacy_counter_project["opening_next_id"] = 1
+            page.locator("#projectInput").set_input_files({
+                "name": "stale-project-counters.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(legacy_counter_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "document.querySelector('#notice b')?.textContent === 'Project opened'"
+            )
+            restored_counters = page.evaluate("""() => ({
+                wall: state.geometry.nextId,
+                room: state.geometry.nextRoomId,
+                opening: state.geometry.nextOpeningId
+            })""")
+            assert restored_counters == {"wall": 10, "room": 8, "opening": 1}
+
+            allocated_ids = page.evaluate("""() => {
+                state.geometry.pendingPoint = null;
+                addManualWallPoint({ x: 240, y: 260 });
+                addManualWallPoint({ x: 330, y: 260 });
+
+                state.geometry.pendingRoom = [];
+                addManualRoomPoint({ x: 180, y: 40 });
+                addManualRoomPoint({ x: 250, y: 40 });
+                addManualRoomPoint({ x: 250, y: 110 });
+                addManualRoomPoint({ x: 180, y: 110 });
+                finishManualRoom();
+
+                const opening = allocateProjectId(
+                    "manual-opening", [{ id: "manual-opening-009" }], 1
+                );
+                return {
+                    wall: state.geometry.segments.filter((item) => item.created_by_user).map((item) => item.id),
+                    room: state.geometry.rooms.map((item) => item.id),
+                    opening: opening?.id ?? null
+                };
+            }""")
+            assert "manual-wall-009" in allocated_ids["wall"]
+            assert "manual-wall-010" in allocated_ids["wall"]
+            assert len(allocated_ids["wall"]) == len(set(allocated_ids["wall"]))
+            assert "manual-room-007" in allocated_ids["room"]
+            assert "manual-room-008" in allocated_ids["room"]
+            assert len(allocated_ids["room"]) == len(set(allocated_ids["room"]))
+            assert allocated_ids["opening"] == "manual-opening-010"
+
+            # Reject numeric suffixes that JavaScript cannot represent safely.
+            invalid_id_project = json.loads(json.dumps(project_payload))
+            invalid_id_project["geometry"][0]["id"] = "manual-wall-9007199254740992"
+            existing_geometry_count = page.locator("#geometryCount").inner_text()
+            page.locator("#projectInput").set_input_files({
+                "name": "unsafe-geometry-id.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(invalid_id_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "document.querySelector('#notice span')?.textContent.includes('invalid editable geometry')"
+            )
+            assert page.locator("#geometryCount").inner_text() == existing_geometry_count
+
+            allocation_results = page.evaluate("""() => {
+                const max = Number.MAX_SAFE_INTEGER;
+                return ["manual-wall", "manual-room", "manual-opening"].map((prefix) => {
+                    const existing = [{ id: prefix + "-" + String(max) }];
+                    const next = nextProjectIdCounter(1, existing, prefix);
+                    return { prefix, next, allocation: allocateProjectId(prefix, existing, next) };
+                });
+            }""")
+            assert [item["prefix"] for item in allocation_results] == [
+                "manual-wall", "manual-room", "manual-opening"
+            ]
+            assert all(item["next"] == 9007199254740991 for item in allocation_results)
+            assert all(item["allocation"] is None for item in allocation_results)
+
             page.locator("#fitView").click()
             assert page.locator("#zoomLevel").inner_text() == "100%"
             page.set_viewport_size({"width": 390, "height": 844})
