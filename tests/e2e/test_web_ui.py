@@ -2196,6 +2196,18 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                     item for item in collection if item["id"] == "reconstructed-wall-0002"
                 )
                 short_wall["end_px"] = {"x": 57.5, "y": 50}
+
+            # Shortening this endpoint deliberately separates it from any
+            # previously joined endpoint candidate that references it. Such a
+            # candidate must become review-only rather than remain falsely
+            # marked as a geometrically consistent join.
+            for candidate in short_restore_project["reconstruction"]["junction_candidates"]:
+                if any(
+                    reference["segment_id"] == "reconstructed-wall-0002" and
+                    reference["endpoint"] == "end_px"
+                    for reference in candidate.get("endpoints", [])
+                ):
+                    candidate["review_status"] = "pending"
             page.locator("#projectInput").set_input_files({
                 "name": "short-restoration.planline",
                 "mimeType": "application/vnd.planline.project+json",
