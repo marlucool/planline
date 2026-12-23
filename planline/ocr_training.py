@@ -405,6 +405,13 @@ def start_training_job(
     if not checkpoint.is_file() or checkpoint.suffix.lower() != ".pdparams":
         raise ValueError("Select the matching PaddleOCR pretrained .pdparams checkpoint file.")
 
+    managed_assets = classify_managed_training_asset_pair(
+        source_dir,
+        checkpoint,
+        model_variant,
+        root=training_assets_root(),
+    )
+
     job_id = uuid.uuid4().hex[:12]
     run_dir = (dataset_dir / "training_runs" / job_id).resolve()
     if not run_dir.is_relative_to(dataset_dir.resolve()):
@@ -454,12 +461,6 @@ def start_training_job(
             "Fine-tuning starts from the selected pretrained recogniser; a small dataset can overfit.",
         ],
     }
-    managed_assets = classify_managed_training_asset_pair(
-        source_dir,
-        checkpoint,
-        model_variant,
-        root=training_assets_root(),
-    )
     return _start_thread(
         job,
         _training_worker_with_asset_lock,
