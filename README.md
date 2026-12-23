@@ -2,6 +2,19 @@
 
 Planline is a local-first project for turning scanned or hand-drawn 2D floor plans into **editable, dimensionally constrained CAD geometry**.
 
+
+## Planline launch film
+
+This branch carries the launch-film source, production notes and generated media. GitHub Actions renders the media and commits the outputs to this branch.
+
+[Watch the 32-second landscape film](marketing/launch/out/planline-launch-film-1080p.mp4) · [Watch the vertical teaser](marketing/launch/out/planline-vertical-teaser.mp4) · [Captions](marketing/launch/out/planline-captions.srt)
+
+![Planline launch-film preview](marketing/launch/out/planline-looping-preview.gif)
+
+**Production source:** [renderer launcher](marketing/launch/make_planline_launch.py) · [compressed editable renderer source](marketing/launch/make_planline_launch.py.gz) · [storyboard](marketing/launch/STORYBOARD.md) · [brief](marketing/launch/PLANLINE-LAUNCH-BRIEF.md) · [credits](marketing/launch/CREDITS.md)
+
+The film uses the repository's sample drawing and a clearly labelled reconstruction of the Drawing workspace. It does not present a fabricated live recording. OCR and dimension matches are shown as candidates requiring human review, and the exported geometry is described as a draft rather than certified measured CAD.
+
 > **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/floorplan-digitizer/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The repository owner must enable **Settings → Pages → Build and deployment → GitHub Actions** once before the site can publish.
 >
 > **Pull request previews:** apply the `preview` label to publish a permanent static preview for that PR at [`/pr-preview/<number>/`](https://marlucool.github.io/floorplan-digitizer/pr-preview/). The preview is rebuilt when the PR changes and whenever the main Pages site is redeployed. Removing the label or closing the PR removes its preview on the next deployment. Previews are static and backend-dependent operations remain disabled.

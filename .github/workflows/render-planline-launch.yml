@@ -1,0 +1,68 @@
+name: Render Planline launch film
+
+on:
+  push:
+    branches:
+      - media/planline-launch-film
+    paths:
+      - marketing/launch/make_planline_launch.py
+      - marketing/launch/make_planline_launch.py.gz
+      - .github/workflows/render-planline-launch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: planline-launch-film
+  cancel-in-progress: false
+
+jobs:
+  render-and-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out launch branch
+        uses: actions/checkout@v4
+        with:
+          ref: media/planline-launch-film
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install rendering tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-lato fonts-dejavu-core
+          python -m pip install --upgrade pip
+          python -m pip install Pillow numpy
+
+      - name: Render master, vertical teaser, preview and captions
+        run: python marketing/launch/make_planline_launch.py
+
+      - name: Validate output media
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 marketing/launch/out/planline-launch-film-1080p.mp4 | cut -d. -f1)" = "32"
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate -of compact=p=0:nk=1 marketing/launch/out/planline-launch-film-1080p.mp4
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate -of compact=p=0:nk=1 marketing/launch/out/planline-vertical-teaser.mp4
+          test -s marketing/launch/out/planline-looping-preview.gif
+          test -s marketing/launch/out/planline-captions.srt
+
+      - name: Commit rendered media to this branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add marketing/launch/out
+          if git diff --cached --quiet; then
+            echo "Rendered media is already current."
+            exit 0
+          fi
+          git commit -m "media: add rendered Planline launch deliverables"
+          git push origin HEAD:media/planline-launch-film
