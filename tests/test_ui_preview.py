@@ -339,6 +339,9 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     assert '<meta property="og:site_name" content="Planline">' in dashboard
     assert '<meta name="twitter:card" content="summary_large_image">' in dashboard
     assert '"@type":"SoftwareApplication"' in dashboard
+    project_file = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Planline.Setup.csproj"
+    project_version = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project_file.read_text(encoding="utf-8")).group(1)
+    assert f'"softwareVersion":"{project_version}"' in dashboard
     assert '<link rel="canonical" href="https://marlucool.github.io/planline/about.html">' in about
     assert '<meta property="og:title" content="Planline — Scanned Floor Plan Digitisation to CAD">' in about
     assert '<meta name="description"' in documentation
@@ -349,8 +352,9 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     robots = (output / "robots.txt").read_text(encoding="utf-8")
     assert "User-agent: *" in robots
     assert "Allow: /planline/" in robots
-    assert "Disallow: /planline/pr-preview/" in robots
-    assert "Disallow: /planline/docs/archive/" in robots
+    assert "Allow: /" in robots
+    assert "Disallow: /planline/pr-preview/" not in robots
+    assert "Disallow: /planline/docs/archive/" not in robots
     assert "https://marlucool.github.io/planline/sitemap.xml" in robots
 
     sitemap = ElementTree.parse(output / "sitemap.xml")
