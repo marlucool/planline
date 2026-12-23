@@ -1,0 +1,30 @@
+1
+00:00:00,000 --> 00:00:05,600
+A floor plan starts as a drawing.
+Scanned lines. Handwritten dimensions. Ambiguity.
+
+2
+00:00:05,600 --> 00:00:10,400
+Find the dimension candidates.
+Local OCR can suggest text. Every reading still needs a check.
+
+3
+00:00:10,400 --> 00:00:16,100
+A person stays in the loop.
+Confirm the text, dimension line and wall span before drafting.
+
+4
+00:00:16,100 --> 00:00:22,600
+Verified inputs shape editable geometry.
+Confirm matches. Resolve constraints. Adjust the draft.
+
+5
+00:00:22,600 --> 00:00:27,200
+A clearer starting point for CAD.
+SVG and DXF draft exports. Human inspection required.
+
+6
+00:00:27,200 --> 00:00:32,000
+Planline. Local-first floor-plan digitisation.
+Make the drawing editable.
+Drafts require human review. Not certified measured CAD.
