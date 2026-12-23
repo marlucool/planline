@@ -2155,7 +2155,11 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                     (item) => item.id === "reconstructed-wall-0002"
                 );
                 const point = { ...segment.start_px };
-                const rect = document.querySelector("#previewImage").getBoundingClientRect();
+                const image = document.querySelector("#previewImage");
+                // Make the image's viewport position stable before recording the
+                // synthetic pointer-release coordinates used by the real click.
+                image.scrollIntoView({ block: "center", inline: "center" });
+                const rect = image.getBoundingClientRect();
                 state.geometry.drag = {
                     pointerId: 9877,
                     segmentId: segment.id,
@@ -2170,6 +2174,10 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             }""")
             page.locator("#previewImage").click(position={"x": 60, "y": 150})
             assert page.evaluate("state.geometry.selectedId") is None
+
+            # The next intentional click must not be swallowed by a stale guard.
+            page.locator("#previewImage").click(position={"x": 60, "y": 150})
+            assert page.evaluate("state.geometry.selectedId") == "reconstructed-wall-0002"
 
             # The original endpoint would shorten the surviving wall below
             # the 3-pixel minimum, so deletion must preserve the joined point.
