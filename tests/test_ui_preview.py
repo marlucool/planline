@@ -161,6 +161,10 @@ def test_preview_navigation_uses_projects_as_the_home_and_keeps_tools_separate(t
     about = (output / "about.html").read_text(encoding="utf-8")
     assert "Turn scanned floor plans into editable CAD drafts." in about
     assert "Preview notice:" in about
+    assert 'src="docs/rysunek.png"' in about
+    assert 'src="docs/output.png"' in about
+    assert (output / "docs" / "rysunek.png").is_file()
+    assert (output / "docs" / "output.png").is_file()
 
     for page, app_script in ((drawing, "app.js"), (ocr, "ocr-studio.js"), (settings, "settings.js")):
         assert 'href="index.html"' in page
