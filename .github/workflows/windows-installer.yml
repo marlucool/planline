@@ -7,9 +7,6 @@ on:
       - main
     tags:
       - "planline-v*"
-  release:
-    types:
-      - published
   pull_request:
     branches:
       - main
@@ -166,7 +163,7 @@ jobs:
             throw "AssemblyVersion and FileVersion must match $version.0."
           }
 
-          $notesPath = ".github/releases/planline-$tag.md"
+          $notesPath = ".github/releases/$tag.md"
           if (!(Test-Path $notesPath -PathType Leaf)) {
             throw "Curated release notes are missing: $notesPath"
           }
