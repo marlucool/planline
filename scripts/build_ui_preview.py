@@ -250,6 +250,14 @@ def _write_robots_and_sitemap(output_dir: Path) -> None:
 def prepare_page(source: Path, destination: Path) -> set[str]:
     """Rewrite one page and return its local stylesheet/script dependencies."""
     html = rewrite_routes(source.read_text(encoding="utf-8"))
+    if source.name == "dashboard.html":
+        # Keep this public-only navigation link out of the local desktop template.
+        html = html.replace(
+            '<a href="https://github.com/marlucool/planline" target="_blank" rel="noreferrer">Source repository ↗</a>',
+            '<a href="about.html">About Planline</a> · '
+            '<a href="https://github.com/marlucool/planline" target="_blank" rel="noreferrer">Source repository ↗</a>',
+            1,
+        )
     script = re.search(r'<script\s+src="([^"]+\.js)"\s+defer></script>', html)
     if not script:
         raise RuntimeError(f"Could not find the deferred application script in {source.name}.")
