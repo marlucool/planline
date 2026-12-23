@@ -161,6 +161,8 @@ def _wall_boxes_are_seam_fragments(first: dict[str, Any], second: dict[str, Any]
 
 def _merge_detection_boxes(existing: dict[str, Any], candidate: dict[str, Any]) -> None:
     """Union boxes and retain every original tile fragment for later seam checks."""
+    # Capture fragment geometry before expanding the union bounding box.
+    fragments = _fragment_records(existing) + _fragment_records(candidate)
     first, second = existing["bbox"], candidate["bbox"]
     x1, y1 = min(float(first["x1"]), float(second["x1"])), min(float(first["y1"]), float(second["y1"]))
     x2, y2 = max(float(first["x2"]), float(second["x2"])), max(float(first["y2"]), float(second["y2"]))
@@ -172,7 +174,7 @@ def _merge_detection_boxes(existing: dict[str, Any], candidate: dict[str, Any]) 
     existing["centre"] = {"x": round((x1 + x2) / 2, 2), "y": round((y1 + y2) / 2, 2)}
     existing["confidence"] = max(float(existing["confidence"]), float(candidate["confidence"]))
     unique = {}
-    for fragment in _fragment_records(existing) + _fragment_records(candidate):
+    for fragment in fragments:
         bbox = fragment["bbox"]
         window = tuple(float(value) for value in fragment["window"])
         key = (*(float(bbox[key]) for key in ("x1", "y1", "x2", "y2")), *window)
@@ -203,7 +205,6 @@ def merge_tile_detections(detections: list[dict[str, Any]]) -> list[dict[str, An
             iou, containment = _overlap_metrics(candidate, existing)
             if (
                 existing.get("class_name") == "wall"
-                and (iou >= 0.45 or containment >= 0.65)
                 and _wall_boxes_are_seam_fragments(existing, candidate)
             ):
                 seam_matches.append(index)
