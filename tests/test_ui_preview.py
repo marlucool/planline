@@ -414,7 +414,10 @@ def test_search_metadata_is_canonical_social_and_scoped_to_public_content(tmp_pa
     assert "ocr.html" not in sitemap
 
     robots = (output / "robots.txt").read_text(encoding="utf-8")
-    assert "Disallow: /planline/pr-preview/" in robots
+    # PR preview pages carry a page-level noindex directive. Do not robots-block
+    # them, because crawlers must fetch the page to observe that directive.
+    assert "Allow: /planline/" in robots
+    assert "Disallow: /planline/pr-preview/" not in robots
     assert "Sitemap: https://marlucool.github.io/planline/sitemap.xml" in robots
 
 
