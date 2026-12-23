@@ -4,7 +4,7 @@ Planline is a local-first desktop application for working with scanned and hand-
 
 This release brings the **Planline Studio redesign** onto the main application and consolidates the latest drawing, project, OCR and installer improvements. It is intended to be installed and tried as a real Windows desktop application, not just viewed as a static website preview.
 
-**[Download Planline for Windows](https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v0.1.3)** · **[Open the interactive UI preview](https://marlucool.github.io/floorplan-digitizer/)** · **[Browse the documentation](https://marlucool.github.io/floorplan-digitizer/documentation/)**
+**[Download Planline for Windows](https://github.com/marlucool/planline/releases/tag/planline-v0.1.3)** · **[Open the interactive UI preview](https://marlucool.github.io/planline/)** · **[Browse the documentation](https://marlucool.github.io/planline/documentation/)**
 
 ---
 
@@ -14,7 +14,7 @@ Planline starts with the drawing you already have. It helps you inspect detected
 
 | Example drawing | Example processed output |
 | --- | --- |
-| ![Example floor-plan input](https://raw.githubusercontent.com/marlucool/floorplan-digitizer/main/docs/input.jpg) | ![Example floor-plan output](https://raw.githubusercontent.com/marlucool/floorplan-digitizer/main/docs/output.png) |
+| ![Example floor-plan input](https://raw.githubusercontent.com/marlucool/planline/main/docs/input.jpg) | ![Example floor-plan output](https://raw.githubusercontent.com/marlucool/planline/main/docs/output.png) |
 
 The examples illustrate the drawing-processing workflow. They are not a claim that every plan can be converted automatically or without review.
 
