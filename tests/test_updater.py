@@ -150,7 +150,7 @@ def test_installer_download_uses_unique_temporary_files(
     assert destination.read_bytes() == payload
 
 def test_release_metadata_parser_rejects_invalid_utf8_and_non_object_payloads() -> None:
-    for payload in (b"\\xff", b"[]", b"null"):
+    for payload in (b"\xff", b"[]", b"null"):
         with pytest.raises(updater.UpdateError, match="invalid release metadata"):
             updater._parse_release_metadata(payload)
 
@@ -207,13 +207,13 @@ def test_read_url_rejects_invalid_negative_and_oversized_content_length(
 def test_checksum_parser_rejects_duplicate_entries_and_invalid_utf8() -> None:
     digest = "b" * 64
     duplicate = (
-        f"{digest}  Planline-Setup.exe\\n"
-        f"{digest}  Planline-Setup.exe\\n"
+        f"{digest}  Planline-Setup.exe\n"
+        f"{digest}  Planline-Setup.exe\n"
     ).encode("utf-8")
     with pytest.raises(updater.UpdateError, match="exactly one"):
         updater._checksum_for_installer(duplicate)
     with pytest.raises(updater.UpdateError, match="not valid UTF-8"):
-        updater._checksum_for_installer(b"\\xff")
+        updater._checksum_for_installer(b"\xff")
 
 
 def test_installer_download_rejects_malformed_content_length_and_cleans_temporary_file(
@@ -264,7 +264,7 @@ def test_update_installation_uses_a_single_release_metadata_snapshot(
             release_fetches += 1
             return release_payload
         if url.endswith("/checksums.txt"):
-            return f"{checksum}  Planline-Setup.exe\\n".encode("utf-8")
+            return f"{checksum}  Planline-Setup.exe\n".encode("utf-8")
         raise AssertionError(f"Unexpected update URL: {url}")
 
     monkeypatch.setattr(updater, "_read_url", read_url)
