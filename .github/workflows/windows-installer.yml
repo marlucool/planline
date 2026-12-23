@@ -13,6 +13,8 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: "45 17 * * *" # Nightly packaging smoke test, 01:45 Australia/Perth
   workflow_dispatch:
 
 permissions:
@@ -21,8 +23,9 @@ permissions:
 jobs:
   build:
     name: Build Planline Setup for Windows
-    # Main only packages a release when the commit is explicitly marked.
-    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || contains(github.event.head_commit.message, '[release v0.1.3]') }}
+    # Main only packages a release when a versioned release marker is present.
+    # Scheduled/manual runs and PRs build for verification but never publish a release.
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || contains(github.event.head_commit.message, '[release v') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -111,15 +114,65 @@ jobs:
   release:
     name: Attach installer to GitHub Release
     needs: build
-    if: ${{ startsWith(github.ref, 'refs/tags/planline-v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v0.1.3]')) }}
+    if: ${{ startsWith(github.ref, 'refs/tags/planline-v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Check out release metadata
+      - name: Check out the release commit metadata
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Resolve and validate the release version
+        id: release-metadata
+        shell: pwsh
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_REF_NAME: ${{ github.ref_name }}
+          RELEASE_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if ($env:RELEASE_REF -like "refs/tags/*") {
+            $tag = $env:RELEASE_REF_NAME
+            if ($tag -notmatch '^planline-v(?<version>[0-9]+\.[0-9]+\.[0-9]+)$') {
+              throw "Release tag must look like planline-vMAJOR.MINOR.PATCH; received '$tag'."
+            }
+            $version = $Matches.version
+          }
+          elseif ($env:RELEASE_REF -eq "refs/heads/main") {
+            $marker = [regex]::Match(
+              $env:RELEASE_COMMIT_MESSAGE,
+              '\[release v(?<version>[0-9]+\.[0-9]+\.[0-9]+)\]'
+            )
+            if (!$marker.Success) {
+              throw "Main-branch release commit must contain [release vMAJOR.MINOR.PATCH]."
+            }
+            $version = $marker.Groups["version"].Value
+            $tag = "planline-v$version"
+          }
+          else {
+            throw "Release publishing is not supported from ref '$($env:RELEASE_REF)'."
+          }
+
+          [xml]$project = Get-Content "packaging/windows/Planline.Setup.csproj" -Raw
+          $propertyGroup = $project.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1
+          $projectVersion = [string]$propertyGroup.Version
+          if ($projectVersion -ne $version) {
+            throw "Release tag version $version does not match installer project version $projectVersion."
+          }
+          if ([string]$propertyGroup.AssemblyVersion -ne "$version.0" -or
+              [string]$propertyGroup.FileVersion -ne "$version.0") {
+            throw "AssemblyVersion and FileVersion must match $version.0."
+          }
+
+          $notesPath = ".github/releases/planline-$tag.md"
+          if (!(Test-Path $notesPath -PathType Leaf)) {
+            throw "Curated release notes are missing: $notesPath"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "notes_path=$notesPath" >> $env:GITHUB_OUTPUT
 
       - name: Download the Windows installer
         uses: actions/download-artifact@v7
@@ -135,10 +188,10 @@ jobs:
       - name: Publish the installer with curated release notes
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref == 'refs/heads/main' && 'planline-v0.1.3' || github.ref_name }}
-          name: ${{ github.ref == 'refs/heads/main' && 'Planline v0.1.3 — Studio arrives' || github.ref_name }}
+          tag_name: ${{ steps.release-metadata.outputs.tag }}
+          name: Planline v${{ steps.release-metadata.outputs.version }}
           target_commitish: main
-          body_path: .github/releases/planline-v0.1.3.md
+          body_path: ${{ steps.release-metadata.outputs.notes_path }}
           generate_release_notes: false
           files: |
             release-assets/Planline-Setup.exe
