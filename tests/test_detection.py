@@ -208,6 +208,7 @@ def _seam_wall(identifier, confidence, bbox, window):
         "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "width": x2-x1, "height": y2-y1},
         "centre": {"x": (x1+x2)/2, "y": (y1+y2)/2},
         "_tile_window": window,
+        "_tile_fragments": [{"bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}, "window": window}],
     }
 
 
