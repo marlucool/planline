@@ -1,12 +1,12 @@
-# Planline — Scanned Floor Plan Digitisation
+# Planline — Scanned Floor Plan to CAD Digitisation
 
-Planline is a local-first project for turning scanned or hand-drawn 2D floor plans into **editable, dimensionally constrained CAD geometry**.
+Planline is a local-first Windows application for scanned floor plan digitisation. Import architectural drawing images and PDFs, review wall and dimension detections, verify measurement text with OCR assistance, create editable geometry, and export human-reviewed **DXF/SVG CAD drafts**. It assists a careful drafting workflow; it does not yet produce certified, construction-ready drawings automatically.
 
-> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/floorplan-digitizer/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The repository owner must enable **Settings → Pages → Build and deployment → GitHub Actions** once before the site can publish.
+> **Product overview:** [See what Planline does](https://marlucool.github.io/planline/about.html) — features, workflow, limitations and Windows download.\n>\n> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/planline/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The repository owner must enable **Settings → Pages → Build and deployment → GitHub Actions** once before the site can publish.
 >
-> **Pull request previews:** apply the `preview` label to publish a permanent static preview for that PR at [`/pr-preview/<number>/`](https://marlucool.github.io/floorplan-digitizer/pr-preview/). The preview is rebuilt when the PR changes and whenever the main Pages site is redeployed. Removing the label or closing the PR removes its preview on the next deployment. Previews are static and backend-dependent operations remain disabled.
+> **Pull request previews:** apply the `preview` label to publish a permanent static preview for that PR at [`/pr-preview/<number>/`](https://marlucool.github.io/planline/pr-preview/). The preview is rebuilt when the PR changes and whenever the main Pages site is redeployed. Removing the label or closing the PR removes its preview on the next deployment. Previews are static and backend-dependent operations remain disabled.
 
-> **Documentation:** [Browse the full documentation library](https://marlucool.github.io/floorplan-digitizer/documentation/), including architecture notes, OCR dataset guidance, examples and archived source references. The same library is available locally from the Dashboard and workspace navigation.
+> **Documentation:** [Browse the full documentation library](https://marlucool.github.io/planline/documentation/), including architecture notes, OCR dataset guidance, examples and archived source references. The same library is available locally from the Dashboard and workspace navigation.
 
 The important problem is not tracing pixels. Survey drawings can be skewed, faded, low-resolution, or drawn approximately rather than to scale. Planline is being developed to read written dimensions, relate them to the correct parts of the drawing, detect contradictions, and keep uncertain results in a human review workflow.
 
@@ -67,14 +67,14 @@ A detector score is **not** OCR confidence or a probability that a measurement i
 
 **You should not need to open Command Prompt or PowerShell to install or launch Planline.** The Windows build is distributed as one interactive Planline-Setup.exe installer.
 
-1. Open the repository's [Releases page](https://github.com/marlucool/floorplan-digitizer/releases). Download Planline-Setup.exe from the latest Planline release.
+1. Open the repository's [Releases page](https://github.com/marlucool/planline/releases). Download Planline-Setup.exe from the latest Planline release.
 2. Double-click the installer. Choose the installation folder and NVIDIA GPU or CPU mode, then select **Install Planline**.
 3. The installer downloads a private Python runtime, installs the application and PaddleOCR dependencies, selects a compatible Paddle CPU/GPU wheel, installs WebView2 when needed, checks the runtimes, and creates the Start-menu and optional desktop shortcuts.
 4. Open **Planline** from the shortcut. The app launches its local service automatically and opens the desktop workspace.
 
 No system Python, package installation commands, PATH edits, or administrator account are required. The Settings → Updates page checks the latest stable GitHub Release and can verify, download and install its Windows installer. Updates keep the private Python, PyTorch and PaddleOCR runtimes in place. The installer does not silently install or replace NVIDIA display drivers. If CUDA cannot initialise, it installs the CPU runtime instead.
 
-The installer is built automatically by the Windows installer workflow. The latest published release is **v0.1.2**; download the released installer from the repository's [Releases page](https://github.com/marlucool/floorplan-digitizer/releases). Test builds remain available from the repository's **Actions → Windows installer → Planline-Setup-windows-x64** artifact.
+The installer is built automatically by the Windows installer workflow. The latest published release is **v0.1.3**; download the released installer from the repository's [Releases page](https://github.com/marlucool/planline/releases). Test builds remain available from the repository's **Actions → Windows installer → Planline-Setup-windows-x64** artifact.
 
 Your OCR crops and labels are kept outside the application folder at %LOCALAPPDATA%/Planline/ocr. Normal updates and uninstalling Planline keep this data; the uninstaller asks separately before deleting it.
 
