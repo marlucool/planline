@@ -346,8 +346,9 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
 
     robots = (output / "robots.txt").read_text(encoding="utf-8")
     assert "User-agent: *" in robots
-    assert "Allow: /" in robots
-    assert "Disallow: /pr-preview/" in robots
+    assert "Allow: /planline/" in robots
+    assert "Disallow: /planline/pr-preview/" in robots
+    assert "Disallow: /planline/docs/archive/" in robots
     assert "https://marlucool.github.io/planline/sitemap.xml" in robots
 
     sitemap = ElementTree.parse(output / "sitemap.xml")
@@ -355,10 +356,11 @@ def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_p
     locations = {item.text for item in sitemap.findall(".//sm:loc", namespace)}
     assert "https://marlucool.github.io/planline/" in locations
     assert "https://marlucool.github.io/planline/about.html" in locations
-    assert "https://marlucool.github.io/planline/drawing.html" in locations
     assert "https://marlucool.github.io/planline/documentation/ARCHITECTURE.md.html" in locations
+    assert "https://marlucool.github.io/planline/documentation/index.html" in locations
     assert not any("/pr-preview/" in location for location in locations)
     assert not any("/archive/" in location for location in locations)
+    assert not any(location.endswith(("/drawing.html", "/ocr.html", "/settings.html")) for location in locations)
 
 
 
