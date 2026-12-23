@@ -128,9 +128,10 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
         description = description_match.group(1) if description_match else f"Planline documentation: {title}."
     description = escape(re.sub(r"\s+", " ", description).strip(), quote=True)
     canonical = escape(_site_url(relative_path), quote=True)
+    indexable = _is_public_search_page(relative_path)
     robots = (
         '<meta name="robots" content="noindex, nofollow">'
-        if noindex
+        if noindex or not indexable
         else '<meta name="robots" content="index, follow">'
     )
     metadata = "\n".join([
@@ -142,9 +143,13 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
         f'<meta property="og:title" content="{title}">',
         f'<meta property="og:description" content="{description}">',
         f'<meta property="og:url" content="{canonical}">',
-        '<meta name="twitter:card" content="summary">',
+        f'<meta property="og:image" content="{SITE_BASE_URL}/docs/rysunek.png">',
+        '<meta property="og:image:type" content="image/png">',
+        '<meta property="og:image:alt" content="Example scanned architectural floor plan used in Planline documentation">',
+        '<meta name="twitter:card" content="summary_large_image">',
         f'<meta name="twitter:title" content="{title}">',
         f'<meta name="twitter:description" content="{description}">',
+        f'<meta name="twitter:image" content="{SITE_BASE_URL}/docs/rysunek.png">',
     ])
     # Source templates stay canonical-neutral for local app use.
     html = re.sub(r'<link\s+rel="canonical"[^>]*>\s*', "", html, flags=re.IGNORECASE)
@@ -174,18 +179,26 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
     return html.replace("</head>", metadata + "\n</head>", 1)
 
 
+def _is_public_search_page(relative_path: str) -> bool:
+    """Only index product content and current Markdown guides, not app controls or archives."""
+    if relative_path in {"index.html", "about.html", "documentation/index.html"}:
+        return True
+    parts = relative_path.split("/")
+    return (
+        relative_path.startswith("documentation/")
+        and relative_path.endswith(".md.html")
+        and "archive" not in parts
+        and relative_path != "documentation/PLANLINE_ARCHITECTURE.md.html"
+    )
+
+
 def _write_robots_and_sitemap(output_dir: Path) -> None:
-    """Publish crawl rules and a sitemap for canonical, non-archived pages."""
+    """Publish crawl rules and a sitemap containing useful, canonical product content."""
     pages = []
     for page in sorted(output_dir.rglob("*.html")):
         relative = page.relative_to(output_dir).as_posix()
-        if "archive" in relative.split("/") or relative in {
-            "architecture.html",
-            "architecture.md/index.html",
-            "documentation/PLANLINE_ARCHITECTURE.md.html",
-        }:
-            continue
-        pages.append(relative)
+        if _is_public_search_page(relative):
+            pages.append(relative)
 
     urls = []
     for relative in pages:
@@ -200,7 +213,10 @@ def _write_robots_and_sitemap(output_dir: Path) -> None:
     )
     (output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
     (output_dir / "robots.txt").write_text(
-        "User-agent: *\nAllow: /\nDisallow: /pr-preview/\n\n"
+        "User-agent: *\n"
+        "Allow: /planline/\n"
+        "Disallow: /planline/pr-preview/\n"
+        "Disallow: /planline/docs/archive/\n\n"
         f"Sitemap: {SITE_BASE_URL}/sitemap.xml\n",
         encoding="utf-8",
     )
