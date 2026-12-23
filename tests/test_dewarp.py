@@ -111,3 +111,15 @@ def test_estimator_accepts_supported_non_uint8_and_bgra_inputs(image: np.ndarray
 def test_estimator_rejects_unsupported_channel_layout_without_raising() -> None:
     image = np.zeros((128, 160, 2), dtype=np.uint8)
     assert estimate_skew_degrees(image) == 0.0
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_estimator_does_not_mutate_float_grayscale_input(read_only: bool) -> None:
+    image = np.zeros((128, 160), dtype=np.float32)
+    image[0, 0] = np.nan
+    image[0, 1] = np.inf
+    if read_only:
+        image.setflags(write=False)
+
+    assert estimate_skew_degrees(image) == 0.0
+    assert np.isnan(image[0, 0])
+    assert np.isposinf(image[0, 1])
