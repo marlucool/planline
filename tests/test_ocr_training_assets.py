@@ -461,6 +461,39 @@ def test_pinned_source_preparation_repairs_cached_symlink_as_cache_miss(
         ("managed", None, "mobile", "reject"),
     ],
 )
+def test_canonical_asset_path_key_resolves_symlinks_for_managed_pair_checks(tmp_path: Path) -> None:
+    managed_root = tmp_path / "managed"
+    paths = ocr_training_assets._paths(managed_root, "mobile")
+    paths["source_dir"].mkdir(parents=True)
+    paths["weights_path"].parent.mkdir(parents=True)
+    paths["weights_path"].write_bytes(b"weights")
+
+    source_alias = tmp_path / "source-alias"
+    weights_alias = tmp_path / "weights-alias.pdparams"
+    try:
+        source_alias.symlink_to(paths["source_dir"], target_is_directory=True)
+        weights_alias.symlink_to(paths["weights_path"])
+    except OSError as exc:
+        pytest.skip(f"Symlink creation is unavailable on this runner: {exc}")
+
+    assert ocr_training_assets._canonical_asset_path_key(source_alias) == (
+        ocr_training_assets._canonical_asset_path_key(paths["source_dir"])
+    )
+    assert ocr_training_assets._canonical_asset_path_key(weights_alias) == (
+        ocr_training_assets._canonical_asset_path_key(paths["weights_path"])
+    )
+    assert ocr_training_assets.classify_managed_training_asset_pair(
+        source_alias, weights_alias, "mobile", root=managed_root
+    ) is True
+
+
+def test_canonical_asset_path_key_rejects_invalid_path_text() -> None:
+    with pytest.raises(ValueError, match="non-empty text paths"):
+        ocr_training_assets._canonical_asset_path_key("")
+    with pytest.raises(ValueError, match="non-empty text paths"):
+        ocr_training_assets._canonical_asset_path_key("bad\\x00path")
+
+
 def test_managed_training_asset_pair_classification(
     tmp_path: Path,
     source_kind: str,
