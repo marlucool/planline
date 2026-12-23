@@ -1976,6 +1976,41 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert len(project_payload["dimension_constraint_graph"]["constraints"]) == 3
             assert project_payload["dimension_constraint_graph"]["constraints"][1]["value_mm"] is None
 
+            # Deleting one generated face must remove its now-invalid junction
+            # suggestions, restore the surviving half of any joined junction,
+            # and keep the saved reconstruction metadata in sync.
+            page.locator("#projectInput").set_input_files({
+                "name": "delete-generated-edge.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(project_payload).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.locator("#selectWallTool").click()
+            page.locator("#previewImage").click(position={"x":60,"y":150})
+            assert page.locator("#deleteWall").is_enabled()
+            page.locator("#deleteWall").click()
+            assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
+            assert page.locator("#junctionCandidateList article").count() == 2
+            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
+            with page.expect_download() as pruned_download_info:
+                page.locator("#saveProject").click()
+            pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
+            live_ids = {item["id"] for item in pruned_project["geometry"]}
+            reconstruction_ids = {item["id"] for item in pruned_project["reconstruction"]["segments"]}
+            assert "reconstructed-wall-0002" not in live_ids
+            assert reconstruction_ids == live_ids
+            assert len(pruned_project["reconstruction"]["junction_candidates"]) == 2
+            assert all(
+                reference["segment_id"] in live_ids
+                for candidate in pruned_project["reconstruction"]["junction_candidates"]
+                for reference in candidate["endpoints"]
+            )
+            restored_partner = next(
+                item for item in pruned_project["geometry"]
+                if item["id"] == "reconstructed-wall-0006"
+            )
+            assert restored_partner["start_px"] == {"x": 61.5, "y": 50}
+
             page.locator("#projectInput").set_input_files({
                 "name":"survey.planline",
                 "mimeType":"application/vnd.planline.project+json",
@@ -2006,8 +2041,102 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             page.locator("#openingCandidateList .opening-type-select").first.select_option("window")
             page.locator("#openingCandidateList button").first.click()
             assert page.locator("#openingReviewSummary").inner_text() == "1 added · 0 to review"
-            restored_junction_button.click()
-            assert restored_junction_button.inner_text() == "Join endpoints"
+            # A no-op release on a generated endpoint must not invalidate
+            # solved dimension-network state or its adjustment undo.
+            no_op_drag = page.evaluate("""() => {
+                const segment = state.geometry.segments.find(
+                    (item) => item.id === "reconstructed-wall-0002"
+                );
+                const point = { ...segment.start_px };
+                state.dimensionGraphResult = null;
+                state.dimensionGraphSolvedGeometrySignature = "sentinel-solved-signature";
+                state.dimensionGraphAdjustmentUndo = { sentinel: true };
+                state.geometry.drag = {
+                    pointerId: 9876,
+                    segmentId: segment.id,
+                    endpoint: "start_px",
+                    originalPoint: point
+                };
+                endWallEndpointDrag({ pointerId: 9876 });
+                return {
+                    signature: state.dimensionGraphSolvedGeometrySignature,
+                    undo: state.dimensionGraphAdjustmentUndo
+                };
+            }""")
+            assert no_op_drag["signature"] == "sentinel-solved-signature"
+            assert no_op_drag["undo"] == {"sentinel": True}
+
+            # Consume the click generated after pointer-up instead of allowing
+            # it to dispatch a fresh selection at the release position.
+            page.evaluate("""() => {
+                state.geometry.mode = "select";
+                state.geometry.selectedId = null;
+                const segment = state.geometry.segments.find(
+                    (item) => item.id === "reconstructed-wall-0002"
+                );
+                const point = { ...segment.start_px };
+                const rect = document.querySelector("#previewImage").getBoundingClientRect();
+                state.geometry.drag = {
+                    pointerId: 9877,
+                    segmentId: segment.id,
+                    endpoint: "start_px",
+                    originalPoint: point
+                };
+                endWallEndpointDrag({
+                    pointerId: 9877,
+                    clientX: rect.left + 60,
+                    clientY: rect.top + 150
+                });
+            }""")
+            page.locator("#previewImage").click(position={"x": 60, "y": 150})
+            assert page.evaluate("state.geometry.selectedId") is None
+
+            # The original endpoint would shorten the surviving wall below
+            # the 3-pixel minimum, so deletion must preserve the joined point.
+            short_restore_project = json.loads(json.dumps(project_payload))
+            # The fixture changes geometry after a dimension-network adjustment.
+            # Remove that old undo snapshot so it cannot falsely validate against
+            # coordinates that no longer match its applied geometry signature.
+            short_restore_project["dimension_network_adjustment"] = None
+            short_restore_project["rooms"] = []
+            short_restore_project["room_next_id"] = 1
+            for collection in (
+                short_restore_project["geometry"],
+                short_restore_project["reconstruction"]["segments"]
+            ):
+                short_wall = next(
+                    item for item in collection if item["id"] == "reconstructed-wall-0002"
+                )
+                short_wall["end_px"] = {"x": 57.5, "y": 50}
+            page.locator("#projectInput").set_input_files({
+                "name": "short-restoration.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(short_restore_project).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.evaluate("""() => {
+                state.geometry.selectedId = "reconstructed-wall-0006";
+                renderGeometryControls();
+            }""")
+            assert page.locator("#deleteWall").is_enabled()
+            page.locator("#deleteWall").click()
+            assert page.locator("#notice b").inner_text() == "Preserved a valid wall endpoint"
+            with page.expect_download() as short_restore_download_info:
+                page.locator("#saveProject").click()
+            short_restore_saved = json.loads(Path(short_restore_download_info.value.path()).read_text())
+            short_survivor = next(
+                item for item in short_restore_saved["geometry"]
+                if item["id"] == "reconstructed-wall-0002"
+            )
+            assert short_survivor["start_px"] == {"x": 60.75, "y": 50}
+            assert ((short_survivor["end_px"]["x"] - short_survivor["start_px"]["x"]) ** 2 +
+                    (short_survivor["end_px"]["y"] - short_survivor["start_px"]["y"]) ** 2) ** 0.5 >= 3
+            page.locator("#projectInput").set_input_files({
+                "name": "short-restoration-reopen.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(short_restore_saved).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
 
             # Verified dimensions remain exportable even after all editable
             # wall, room and opening geometry has been cleared.
@@ -2047,6 +2176,74 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
 
             assert page_errors==[]
             assert not requests.get("unexpected")
+
+            # Moving an endpoint after joining it must demote the candidate,
+            # update its undo baseline, and keep the project reopenable.
+            no_room_project = json.loads(json.dumps(project_payload))
+            no_room_project["rooms"] = []
+            no_room_project["room_next_id"] = 1
+            page.locator("#projectInput").set_input_files({
+                "name": "edited-joined-endpoint.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(no_room_project).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.locator("#selectWallTool").click()
+            page.locator("#previewImage").click(position={"x":60,"y":150})
+            image_box = page.locator("#previewImage").bounding_box()
+            assert image_box is not None
+            page.mouse.move(image_box["x"] + 60.75, image_box["y"] + 50)
+            page.mouse.down()
+            page.mouse.move(image_box["x"] + 70, image_box["y"] + 60, steps=4)
+            page.mouse.up()
+            assert page.locator("#junctionCandidateList button").first.inner_text() == "Join endpoints"
+            with page.expect_download() as edited_join_download_info:
+                page.locator("#saveProject").click()
+            edited_join_project = json.loads(Path(edited_join_download_info.value.path()).read_text())
+            edited_wall = next(
+                item for item in edited_join_project["geometry"]
+                if item["id"] == "reconstructed-wall-0002"
+            )
+            assert edited_wall["start_px"] == {"x": 70, "y": 60}
+            edited_candidate = edited_join_project["reconstruction"]["junction_candidates"][0]
+            assert edited_candidate["review_status"] == "pending"
+            assert edited_candidate["endpoints"][0]["original_point_px"] == {"x": 70, "y": 60}
+            
+            # Reopen the pristine joined project and delete one generated edge.
+            # Candidates that refer to the deleted edge are removed, while an
+            # untouched partner endpoint is restored to its pre-join location.
+            page.locator("#projectInput").set_input_files({
+                "name": "delete-generated-edge.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(no_room_project).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.locator("#selectWallTool").click()
+            page.locator("#previewImage").click(position={"x":60,"y":150})
+            assert page.locator("#deleteWall").is_enabled()
+            page.locator("#deleteWall").click()
+            assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
+            assert page.locator("#junctionCandidateList article").count() == 2
+            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
+            with page.expect_download() as pruned_download_info:
+                page.locator("#saveProject").click()
+            pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
+            live_ids = {item["id"] for item in pruned_project["geometry"]}
+            reconstruction_ids = {item["id"] for item in pruned_project["reconstruction"]["segments"]}
+            assert "reconstructed-wall-0002" not in live_ids
+            assert reconstruction_ids == live_ids
+            assert len(pruned_project["reconstruction"]["junction_candidates"]) == 2
+            assert all(
+                reference["segment_id"] in live_ids
+                for candidate in pruned_project["reconstruction"]["junction_candidates"]
+                for reference in candidate["endpoints"]
+            )
+            restored_partner = next(
+                item for item in pruned_project["geometry"]
+                if item["id"] == "reconstructed-wall-0006"
+            )
+            assert restored_partner["start_px"] == {"x": 61.5, "y": 50}
+            assert page_errors == []
             browser.close()
     finally:
         server.shutdown()
