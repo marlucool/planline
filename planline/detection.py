@@ -89,6 +89,100 @@ def _overlap_metrics(first: dict[str, Any], second: dict[str, Any]) -> tuple[flo
     return iou, containment
 
 
+
+def _tile_windows_overlap(first: Any, second: Any) -> bool:
+    if not isinstance(first, (tuple, list)) or not isinstance(second, (tuple, list)):
+        return False
+    if len(first) != 4 or len(second) != 4 or tuple(first) == tuple(second):
+        return False
+    overlap_width = min(first[2], second[2]) - max(first[0], second[0])
+    overlap_height = min(first[3], second[3]) - max(first[1], second[1])
+    return overlap_width > 0 and overlap_height > 0
+
+def _near_tile_edge(coordinate: float, edge: float, window: tuple[float, ...]) -> bool:
+    width = abs(float(window[2]) - float(window[0]))
+    height = abs(float(window[3]) - float(window[1]))
+    return abs(float(coordinate) - float(edge)) <= max(12.0, min(width, height) * 0.02)
+
+def _overlap_fraction(first_start: float, first_end: float, second_start: float, second_end: float) -> float:
+    overlap = max(0.0, min(first_end, second_end) - max(first_start, second_start))
+    smaller = min(max(0.0, first_end - first_start), max(0.0, second_end - second_start))
+    return overlap / smaller if smaller > 0 else 0.0
+
+def _fragment_records(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return original box/window pairs, even after several fragments are coalesced."""
+    fragments = item.get("_tile_fragments")
+    if isinstance(fragments, list):
+        return [
+            fragment for fragment in fragments
+            if isinstance(fragment, dict)
+            and isinstance(fragment.get("bbox"), dict)
+            and isinstance(fragment.get("window"), (tuple, list))
+        ]
+    window = item.get("_tile_window")
+    if isinstance(window, (tuple, list)) and len(window) == 4:
+        return [{"bbox": dict(item["bbox"]), "window": tuple(window)}]
+    return []
+
+
+def _fragment_pair_is_seam(first_bbox, first_window, second_bbox, second_window) -> bool:
+    if not _tile_windows_overlap(first_window, second_window):
+        return False
+    ax1, ay1, ax2, ay2 = (float(first_bbox[key]) for key in ("x1", "y1", "x2", "y2"))
+    bx1, by1, bx2, by2 = (float(second_bbox[key]) for key in ("x1", "y1", "x2", "y2"))
+    aw = tuple(float(value) for value in first_window)
+    bw = tuple(float(value) for value in second_window)
+    horizontal_overlap = _overlap_fraction(ay1, ay2, by1, by2)
+    if horizontal_overlap >= 0.5:
+        if aw[0] < bw[0] and (_near_tile_edge(ax2, aw[2], aw) and _near_tile_edge(bx1, bw[0], bw)):
+            return True
+        if bw[0] < aw[0] and (_near_tile_edge(bx2, bw[2], bw) and _near_tile_edge(ax1, aw[0], aw)):
+            return True
+    vertical_overlap = _overlap_fraction(ax1, ax2, bx1, bx2)
+    if vertical_overlap >= 0.5:
+        if aw[1] < bw[1] and (_near_tile_edge(ay2, aw[3], aw) and _near_tile_edge(by1, bw[1], bw)):
+            return True
+        if bw[1] < aw[1] and (_near_tile_edge(by2, bw[3], bw) and _near_tile_edge(ay1, aw[1], aw)):
+            return True
+    return False
+
+
+def _wall_boxes_are_seam_fragments(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    """Check all source fragments, not the already-expanded union boxes."""
+    return any(
+        _fragment_pair_is_seam(
+            left["bbox"], tuple(left["window"]),
+            right["bbox"], tuple(right["window"]),
+        )
+        for left in _fragment_records(first)
+        for right in _fragment_records(second)
+    )
+
+
+def _merge_detection_boxes(existing: dict[str, Any], candidate: dict[str, Any]) -> None:
+    """Union boxes and retain every original tile fragment for later seam checks."""
+    first, second = existing["bbox"], candidate["bbox"]
+    x1, y1 = min(float(first["x1"]), float(second["x1"])), min(float(first["y1"]), float(second["y1"]))
+    x2, y2 = max(float(first["x2"]), float(second["x2"])), max(float(first["y2"]), float(second["y2"]))
+    existing["bbox"] = {
+        "x1": round(x1, 2), "y1": round(y1, 2),
+        "x2": round(x2, 2), "y2": round(y2, 2),
+        "width": round(x2 - x1, 2), "height": round(y2 - y1, 2),
+    }
+    existing["centre"] = {"x": round((x1 + x2) / 2, 2), "y": round((y1 + y2) / 2, 2)}
+    existing["confidence"] = max(float(existing["confidence"]), float(candidate["confidence"]))
+    unique = {}
+    for fragment in _fragment_records(existing) + _fragment_records(candidate):
+        bbox = fragment["bbox"]
+        window = tuple(float(value) for value in fragment["window"])
+        key = (*(float(bbox[key]) for key in ("x1", "y1", "x2", "y2")), *window)
+        unique[key] = {"bbox": dict(bbox), "window": window}
+    if unique:
+        existing["_tile_fragments"] = list(unique.values())
+    existing.pop("_tile_window", None)
+
+
+
 def merge_tile_detections(detections: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Suppress same-class duplicates created by overlapping inference tiles."""
     ordered = sorted(
@@ -101,15 +195,34 @@ def merge_tile_detections(detections: list[dict[str, Any]]) -> list[dict[str, An
     )
     kept: list[dict[str, Any]] = []
     for candidate in ordered:
-        duplicate = False
-        for existing in kept:
+        ordinary_matches: list[int] = []
+        seam_matches: list[int] = []
+        for index, existing in enumerate(kept):
             if candidate["class_name"] != existing["class_name"]:
                 continue
             iou, containment = _overlap_metrics(candidate, existing)
-            if iou >= DUPLICATE_IOU_THRESHOLD or containment >= DUPLICATE_CONTAINMENT_THRESHOLD:
-                duplicate = True
-                break
-        if not duplicate:
+            if (
+                existing.get("class_name") == "wall"
+                and (iou >= 0.45 or containment >= 0.65)
+                and _wall_boxes_are_seam_fragments(existing, candidate)
+            ):
+                seam_matches.append(index)
+            elif iou >= DUPLICATE_IOU_THRESHOLD or containment >= DUPLICATE_CONTAINMENT_THRESHOLD:
+                ordinary_matches.append(index)
+
+        if seam_matches:
+            # A bridging fragment can match more than one retained group.
+            # Coalesce every matching group before discarding the candidate.
+            matching = sorted(set(seam_matches + ordinary_matches))
+            survivor = kept[matching[0]]
+            _merge_detection_boxes(survivor, candidate)
+            for index in matching[1:]:
+                _merge_detection_boxes(survivor, kept[index])
+            for index in reversed(matching[1:]):
+                kept.pop(index)
+        elif ordinary_matches:
+            continue
+        else:
             kept.append(candidate)
 
     # Stable page reading order, independent of tile iteration and model order.
@@ -122,6 +235,8 @@ def merge_tile_detections(detections: list[dict[str, Any]]) -> list[dict[str, An
         )
     )
     for index, item in enumerate(kept, start=1):
+        item.pop("_tile_window", None)
+        item.pop("_tile_fragments", None)
         item["id"] = f"det-{index:03d}"
     return kept
 
@@ -180,7 +295,13 @@ def detect_regions(
         if result is None:
             continue
         tile_detections = serialise(result, tile.shape)
-        candidates.extend(_offset_detection(item, x1, y1) for item in tile_detections)
+        for detection in tile_detections:
+            mapped = _offset_detection(detection, x1, y1)
+            mapped["_tile_window"] = (x1, y1, x2, y2)
+            mapped["_tile_fragments"] = [
+                {"bbox": dict(mapped["bbox"]), "window": (x1, y1, x2, y2)}
+            ]
+            candidates.append(mapped)
 
     return merge_tile_detections(candidates), {
         "strategy": "overlapping_tiles",
