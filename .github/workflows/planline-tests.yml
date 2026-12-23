@@ -5,10 +5,19 @@ on:
     branches: ["**"]
   pull_request:
     branches: [main, "feat/geometry-snapping"]
+  # Run the full Python/browser/dependency suite every day as well as on code changes.
+  schedule:
+    - cron: "25 17 * * *" # 01:25 Australia/Perth
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: planline-tests-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'nightly' || github.ref) }}
+  cancel-in-progress: true
 
 jobs:
   tests:
@@ -19,6 +28,8 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -43,6 +54,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -95,6 +108,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
