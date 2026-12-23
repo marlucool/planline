@@ -98,7 +98,7 @@ class TrainingAssetsRequest(BaseModel):
 class StartTrainingRequest(BaseModel):
     paddleocr_dir: str | None = Field(default=None, min_length=1, max_length=2048)
     pretrained_model: str | None = Field(default=None, min_length=1, max_length=2048)
-    model_variant: str = "mobile"
+    model_variant: Literal["mobile", "server"] = "mobile"
     epochs: int = Field(default=30, ge=1, le=500)
     batch_size: int = Field(default=8, ge=1, le=32)
     use_gpu: bool = False
@@ -925,6 +925,16 @@ def start_ocr_training(dataset_id: str, request: StartTrainingRequest) -> dict[s
     _require_supported_paddle_python()
     if request.use_gpu and not _paddle_gpu_available():
         raise HTTPException(status_code=422, detail="PaddlePaddle GPU support is not available in this installation; uncheck Use NVIDIA GPU.")
+
+    # Reject unknown, empty or stale datasets before provisioning large external
+    # OCR assets. This prevents invalid requests from triggering unnecessary downloads.
+    dataset_dir = _dataset_dir(dataset_id)
+    try:
+        dataset_validation = validate_dataset(dataset_dir)
+        if not dataset_validation.get("splits_present"):
+            raise ValueError("Build source/writer-grouped train/validation/test splits before training.")
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if bool(request.paddleocr_dir) != bool(request.pretrained_model):
         raise HTTPException(status_code=422, detail="Provide both training asset paths or leave both empty for automatic setup.")
     try:
@@ -963,7 +973,6 @@ def start_ocr_training(dataset_id: str, request: StartTrainingRequest) -> dict[s
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not prepare official PaddleOCR training assets: {exc}") from exc
 
-    dataset_dir = _dataset_dir(dataset_id)
     try:
         return start_training_job(
             dataset_dir,
