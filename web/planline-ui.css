@@ -7824,3 +7824,5 @@ body[data-page="drawing"] .workspace > .drawing-panel {
 .seo-main footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:40px;padding-top:18px;border-top:1px solid var(--app-border);color:var(--app-muted);font-size:11px}
 .seo-main footer a{color:var(--app-accent-strong)}
 @media(max-width:760px){.seo-grid{grid-template-columns:1fr}.seo-two-column{grid-template-columns:1fr}.seo-main{padding-top:24px}.seo-hero{padding:28px 0 34px}}
+
+.seo-top-context{margin-left:auto;color:var(--app-muted);font-size:12px;font-weight:550;letter-spacing:.02em}
