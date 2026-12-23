@@ -236,11 +236,14 @@ def _write_robots_and_sitemap(output_dir: Path) -> None:
         + "\n</urlset>\n"
     )
     (output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
-    # On GitHub Pages project sites this file is served under /planline/robots.txt;
-    # it cannot replace the account host's /robots.txt. Keep it informational and
-    # rely on page-level noindex tags plus sitemap exclusion for PRs and archives.
+    # This is a GitHub Pages project site at /planline/, not a user-site root.
+    # The file is served beneath that prefix and cannot replace the account
+    # host's /robots.txt. Keep its rules scoped to this project path. Do not
+    # Disallow PR previews here: crawlers need to fetch their page-level noindex
+    # meta tags in order to reliably exclude those URLs from search results.
     (output_dir / "robots.txt").write_text(
         "User-agent: *\n"
+        "Allow: /planline/\n"
         "Allow: /\n\n"
         f"Sitemap: {SITE_BASE_URL}/sitemap.xml\n",
         encoding="utf-8",
