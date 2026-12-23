@@ -422,6 +422,22 @@ def build_preview(output_dir: Path, *, noindex: bool = False) -> Path:
         encoding="utf-8",
     )
 
+    # Legacy URL aliases only redirect to canonical documentation pages.
+    # Keep them out of search results even if a crawler reaches the old URL.
+    for relative_path in (
+        "architecture.html",
+        "architecture.md/index.html",
+        "documentation/PLANLINE_ARCHITECTURE.md.html",
+    ):
+        alias = output_dir / relative_path
+        alias_html = alias.read_text(encoding="utf-8")
+        alias_html = alias_html.replace(
+            '<meta charset="utf-8">',
+            '<meta charset="utf-8"><meta name="robots" content="noindex, nofollow">',
+            1,
+        )
+        alias.write_text(alias_html, encoding="utf-8")
+
     if not noindex:
         _write_robots_and_sitemap(output_dir)
 
