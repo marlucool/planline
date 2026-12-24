@@ -451,16 +451,6 @@ def test_pinned_source_preparation_repairs_cached_symlink_as_cache_miss(
     assert not link.is_symlink()
     assert (paths["source_dir"] / "tools" / "train.py").read_text(encoding="utf-8") == "print('pinned')\\n"
 
-@pytest.mark.parametrize(
-    ("source_kind", "checkpoint_variant", "selected_variant", "expected"),
-    [
-        ("managed", "mobile", "mobile", True),
-        ("custom", None, "mobile", False),
-        ("managed", "server", "mobile", "reject"),
-        ("custom", "mobile", "mobile", "reject"),
-        ("managed", None, "mobile", "reject"),
-    ],
-)
 def test_canonical_asset_path_key_resolves_symlinks_for_managed_pair_checks(tmp_path: Path) -> None:
     managed_root = tmp_path / "managed"
     paths = ocr_training_assets._paths(managed_root, "mobile")
@@ -494,6 +484,16 @@ def test_canonical_asset_path_key_rejects_invalid_path_text() -> None:
         ocr_training_assets._canonical_asset_path_key("bad\\x00path")
 
 
+@pytest.mark.parametrize(
+    ("source_kind", "checkpoint_variant", "selected_variant", "expected"),
+    [
+        ("managed", "mobile", "mobile", True),
+        ("custom", None, "mobile", False),
+        ("managed", "server", "mobile", "reject"),
+        ("custom", "mobile", "mobile", "reject"),
+        ("managed", None, "mobile", "reject"),
+    ],
+)
 def test_managed_training_asset_pair_classification(
     tmp_path: Path,
     source_kind: str,
