@@ -19,7 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .dataset import export_paddle_rec_dataset
+from .dataset import export_paddle_rec_dataset, snapshot_dataset
+from .ocr_training_assets import (
+    classify_managed_training_asset_pair,
+    ensure_training_assets,
+    training_assets_root,
+    training_assets_usage_lock,
+)
 
 MODEL_CONFIGS = {
     "mobile": "configs/rec/PP-OCRv5/PP-OCRv5_mobile_rec.yml",
@@ -399,6 +405,13 @@ def start_training_job(
     if not checkpoint.is_file() or checkpoint.suffix.lower() != ".pdparams":
         raise ValueError("Select the matching PaddleOCR pretrained .pdparams checkpoint file.")
 
+    managed_assets = classify_managed_training_asset_pair(
+        source_dir,
+        checkpoint,
+        model_variant,
+        root=training_assets_root(),
+    )
+
     job_id = uuid.uuid4().hex[:12]
     run_dir = (dataset_dir / "training_runs" / job_id).resolve()
     if not run_dir.is_relative_to(dataset_dir.resolve()):
@@ -448,8 +461,81 @@ def start_training_job(
             "Fine-tuning starts from the selected pretrained recogniser; a small dataset can overfit.",
         ],
     }
-    return _start_thread(job, _training_worker, (job_id, command, source_dir, config_path, checkpoint_dir, use_gpu))
+    return _start_thread(
+        job,
+        _training_worker_with_asset_lock,
+        (
+            job_id,
+            command,
+            source_dir,
+            checkpoint,
+            config_path,
+            checkpoint_dir,
+            use_gpu,
+            model_variant,
+            managed_assets,
+        ),
+    )
 
+def _training_worker_with_asset_lock(
+    job_id: str,
+    command: list[str],
+    paddleocr_dir: Path,
+    pretrained_model: Path,
+    config_path: Path,
+    checkpoint_dir: Path,
+    use_gpu: bool,
+    model_variant: str,
+    managed_assets: bool,
+) -> None:
+    """Keep managed assets stable for the full training and export lifecycle."""
+    try:
+        with _JOB_LOCK:
+            job = _JOBS.get(job_id)
+            cancel_event = job.get("cancel_event") if job is not None else None
+        if cancel_event is not None and cancel_event.is_set():
+            _finish(job_id, "cancelled")
+            return
+
+        if managed_assets:
+            with training_assets_usage_lock(cancel_event) as acquired:
+                if not acquired or (cancel_event is not None and cancel_event.is_set()):
+                    _finish(job_id, "cancelled")
+                    return
+                # The API provisions before queueing, but another repair could
+                # win the race before this worker starts. Reverify after taking
+                # the usage lock, then hold it until both training and export end.
+                assets = ensure_training_assets(model_variant)
+                if cancel_event is not None and cancel_event.is_set():
+                    _finish(job_id, "cancelled")
+                    return
+                if (
+                    Path(assets["paddleocr_dir"]).resolve() != paddleocr_dir.resolve()
+                    or Path(assets["pretrained_model"]).resolve() != pretrained_model.resolve()
+                ):
+                    raise RuntimeError(
+                        "The verified managed OCR assets do not match the queued training paths."
+                    )
+                _training_worker(
+                    job_id,
+                    command,
+                    paddleocr_dir,
+                    config_path,
+                    checkpoint_dir,
+                    use_gpu,
+                )
+        else:
+            _training_worker(
+                job_id,
+                command,
+                paddleocr_dir,
+                config_path,
+                checkpoint_dir,
+                use_gpu,
+            )
+    except Exception as exc:
+        _append_log(job_id, f"ERROR: {type(exc).__name__}: {exc}")
+        _finish(job_id, "failed", error=str(exc))
 
 def _training_worker(
     job_id: str,
@@ -530,26 +616,9 @@ def start_benchmark_job(
     model_dir: Path | None = None,
     device: str = "cpu",
 ) -> dict[str, Any]:
-    """Run OCR over all crops, then score only the held-out test split."""
+    """Snapshot a validated dataset, then score only its held-out test split."""
     if device not in {"cpu", "gpu:0"}:
-        raise ValueError("device must be cpu or gpu:0.")
-    from .dataset import validate_dataset
-
-    validate_dataset(dataset_dir)
-    split_path = dataset_dir / "splits.json"
-    if not split_path.is_file():
-        raise ValueError("Build source/writer-grouped train/validation/test splits before benchmarking OCR.")
-    try:
-        split_data = json.loads(split_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError("The split plan is unreadable. Rebuild the dataset splits before benchmarking OCR.") from exc
-    if not isinstance(split_data, dict):
-        raise ValueError("The split plan must contain a JSON object. Rebuild the dataset splits before benchmarking OCR.")
-    assignments = split_data.get("assignments")
-    if not isinstance(assignments, dict):
-        raise ValueError("The split plan assignments must be a JSON object. Rebuild the dataset splits before benchmarking OCR.")
-    if not any(value == "test" for value in assignments.values()):
-        raise ValueError("The dataset split plan has no held-out test samples. Rebuild splits with at least three independent groups.")
+        raise ValueError("device must be cpu or gpu:0")
     if model_dir is not None:
         selected_model_dir = model_dir.expanduser().resolve()
         if (
@@ -560,17 +629,33 @@ def start_benchmark_job(
             raise ValueError("Select an exported fine-tuned model from this dataset's training_runs folder.")
     else:
         selected_model_dir = None
+
     job_id = uuid.uuid4().hex[:12]
     result_dir = dataset_dir / "benchmarks" / job_id
     result_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_dir = result_dir / "dataset_snapshot"
     prediction_path = result_dir / "predictions.json"
     metrics_path = result_dir / "metrics.json"
+
+    # This operation acquires the dataset's re-entrant mutation lock and copies
+    # the manifest, splits and referenced images before the child process starts.
+    try:
+        snapshot_info = snapshot_dataset(dataset_dir, snapshot_dir)
+    except Exception:
+        # Do not leave an empty benchmark result folder when snapshot admission
+        # fails before the background worker has been created.
+        try:
+            result_dir.rmdir()
+        except OSError:
+            pass
+        raise
+
     command = [
         sys.executable,
         "-m",
         "planline.ocr_paddle",
         "--dataset",
-        str(dataset_dir.resolve()),
+        str(snapshot_dir.resolve()),
         "--output",
         str(prediction_path.resolve()),
         "--device",
@@ -593,12 +678,24 @@ def start_benchmark_job(
         "model": selected_model,
         "metrics": None,
         "metrics_path": str(metrics_path),
+        "dataset_snapshot": str(snapshot_dir),
+        "dataset_snapshot_samples": snapshot_info["samples"],
+        "dataset_snapshot_manifest_sha256": snapshot_info["manifest_sha256"],
+        "dataset_snapshot_splits_sha256": snapshot_info["splits_sha256"],
         "_state_path": str(result_dir / "job.json"),
         "output_dir": str(result_dir),
         "cancel_event": threading.Event(),
-        "_log_lines": ["OCR predictions are generated for the dataset; evaluation scores only the held-out test split."],
+        "_log_lines": [
+            f"Benchmark input snapshot contains {snapshot_info['samples']} verified samples.",
+            f"Unique crop images copied: {snapshot_info['images']}.",
+            "OCR predictions are generated from the snapshot; evaluation scores only its held-out test split.",
+        ],
     }
-    return _start_thread(job, _benchmark_worker, (job_id, command, dataset_dir.resolve(), prediction_path, metrics_path))
+    return _start_thread(
+        job,
+        _benchmark_worker,
+        (job_id, command, snapshot_dir.resolve(), prediction_path, metrics_path),
+    )
 
 
 def _benchmark_worker(
