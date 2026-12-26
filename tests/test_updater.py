@@ -9,12 +9,12 @@ from planline import updater
 
 
 def release(version: str = "0.1.4") -> dict:
-    base = "https://github.com/marlucool/floorplan-digitizer/releases/download/planline-v" + version
+    base = "https://github.com/marlucool/planline/releases/download/planline-v" + version
     return {
         "tag_name": "planline-v" + version,
         "draft": False,
         "prerelease": False,
-        "html_url": "https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v" + version,
+        "html_url": "https://github.com/marlucool/planline/releases/tag/planline-v" + version,
         "published_at": "2026-11-25T00:00:00Z",
         "body": "Update notes",
         "assets": [
@@ -76,8 +76,10 @@ def test_checksum_parser_requires_the_exact_installer_filename() -> None:
 
 
 def test_asset_url_is_limited_to_this_repository_release_downloads() -> None:
+    assert updater.REPOSITORY == "marlucool/planline"
+    assert updater.RELEASES_API == "https://api.github.com/repos/marlucool/planline/releases/latest"
     assert updater._is_release_asset_url(
-        "https://github.com/marlucool/floorplan-digitizer/releases/download/planline-v0.1.2/Planline-Setup.exe"
+        "https://github.com/marlucool/planline/releases/download/planline-v0.1.2/Planline-Setup.exe"
     )
     assert not updater._is_release_asset_url("https://example.com/Planline-Setup.exe")
     assert not updater._is_release_asset_url(
@@ -138,7 +140,7 @@ def test_installer_download_uses_unique_temporary_files(
 
     expected = hashlib.sha256(payload).hexdigest()
     download_url = (
-        "https://github.com/marlucool/floorplan-digitizer/releases/download/"
+        "https://github.com/marlucool/planline/releases/download/"
         "planline-v0.1.3/Planline-Setup.exe"
     )
     assert updater._download_asset(download_url, destination) == expected
@@ -156,15 +158,15 @@ def test_release_metadata_parser_rejects_invalid_utf8_and_non_object_payloads() 
 
 
 def test_release_page_url_is_pinned_to_planline_github_releases() -> None:
-    expected = "https://github.com/marlucool/floorplan-digitizer/releases"
+    expected = "https://github.com/marlucool/planline/releases"
     assert updater._safe_release_page_url(
-        "https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v0.1.4"
+        "https://github.com/marlucool/planline/releases/tag/planline-v0.1.4"
     ).endswith("/releases/tag/planline-v0.1.4")
     for supplied in (
         "https://evil.example/release",
-        "http://github.com/marlucool/floorplan-digitizer/releases/tag/x",
-        "https://github.com.evil.example/marlucool/floorplan-digitizer/releases/tag/x",
-        "https://github.com/marlucool/floorplan-digitizer/releases/tag/x?redirect=https://evil.example",
+        "http://github.com/marlucool/planline/releases/tag/x",
+        "https://github.com.evil.example/marlucool/planline/releases/tag/x",
+        "https://github.com/marlucool/planline/releases/tag/x?redirect=https://evil.example",
         "javascript:alert(1)",
     ):
         assert updater._safe_release_page_url(supplied) == expected
@@ -240,7 +242,7 @@ def test_installer_download_rejects_malformed_content_length_and_cleans_temporar
     destination = tmp_path / "Planline-Setup.exe"
     with pytest.raises(updater.UpdateError, match="invalid Content-Length"):
         updater._download_asset(
-            "https://github.com/marlucool/floorplan-digitizer/releases/download/"
+            "https://github.com/marlucool/planline/releases/download/"
             "planline-v0.1.4/Planline-Setup.exe",
             destination,
         )
