@@ -16,7 +16,7 @@ from typing import Any
 
 from . import __version__
 
-REPOSITORY = "marlucool/floorplan-digitizer"
+REPOSITORY = "marlucool/planline"
 RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 INSTALLER_NAME = "Planline-Setup.exe"
 CHECKSUMS_NAME = "checksums.txt"
