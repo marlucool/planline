@@ -38,14 +38,14 @@ def test_preview_route_rewriting_preserves_deep_link_fragments() -> None:
 
 def test_preview_contains_all_pages_and_the_canonical_ui_system(tmp_path: Path) -> None:
     output = build_preview(tmp_path / "site")
-    for page in ("index.html", "drawing.html", "ocr.html", "settings.html",
+    for page in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html",
                  "architecture.html", "documentation/index.html"):
         assert (output / page).is_file(), f"Missing preview page: {page}"
     for asset in ("app.js", "dashboard.js", "ocr-studio.js", "settings.js", "theme.js",
                   "planline-ui.css", "preview.js", ".nojekyll"):
         assert (output / asset).is_file(), f"Missing preview asset: {asset}"
 
-    for page_name in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    for page_name in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         page = output / page_name
         _assert_local_assets(output, page)
         html = page.read_text(encoding="utf-8")
@@ -156,7 +156,15 @@ def test_preview_navigation_uses_projects_as_the_home_and_keeps_tools_separate(t
     assert "Recently opened" in dashboard
     assert "Your drawings, ready to pick up." in dashboard
     assert 'href="documentation/index.html">Documentation</a>' in dashboard
+    assert 'href="about.html">About Planline</a>' in dashboard
     assert 'href="architecture.html">Architecture</a>' not in dashboard
+    about = (output / "about.html").read_text(encoding="utf-8")
+    assert "Turn scanned floor plans into editable CAD drafts." in about
+    assert "Preview notice:" in about
+    assert 'src="docs/rysunek.png"' in about
+    assert 'src="docs/output.png"' in about
+    assert (output / "docs" / "rysunek.png").is_file()
+    assert (output / "docs" / "output.png").is_file()
 
     for page, app_script in ((drawing, "app.js"), (ocr, "ocr-studio.js"), (settings, "settings.js")):
         assert 'href="index.html"' in page
@@ -175,8 +183,8 @@ def test_preview_navigation_uses_projects_as_the_home_and_keeps_tools_separate(t
 
 
 def test_nested_pr_preview_contains_dashboard_drawing_and_documentation(tmp_path: Path) -> None:
-    output = build_preview(tmp_path / "_site" / "pr-preview" / "34")
-    for page in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    output = build_preview(tmp_path / "_site" / "pr-preview" / "34", noindex=True)
+    for page in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         assert (output / page).is_file()
     assert (output / "documentation" / "index.html").is_file()
     assert (output / "documentation" / "ENGINEERING_ROADMAP.md.html").is_file()
@@ -188,6 +196,10 @@ def test_nested_pr_preview_contains_dashboard_drawing_and_documentation(tmp_path
     assert (output / "preview.js").is_file()
     assert (output / "planline-ui.css").is_file()
     assert (output / "docs" / "rysunek.png").is_file()
+    assert 'name="robots" content="noindex, nofollow"' in dashboard
+    assert 'rel="canonical" href="https://marlucool.github.io/planline/"' in dashboard
+    assert not (output / "sitemap.xml").exists()
+    assert not (output / "robots.txt").exists()
 
 
 def test_static_preview_discloses_disabled_operations_and_live_app_omits_preview_shim(tmp_path: Path) -> None:
@@ -205,7 +217,7 @@ def test_static_preview_discloses_disabled_operations_and_live_app_omits_preview
     assert 'dataset.planlinePreview = "true"' in preview_script
     assert "html[data-planline-preview=\"true\"]" in stylesheet
     assert ".planline-preview-banner" in stylesheet
-    for page_name in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    for page_name in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         page = (output / page_name).read_text(encoding="utf-8")
         assert "preview.js" in page
     for page_name in ("documentation/index.html", "documentation/ARCHITECTURE.md.html",
@@ -279,6 +291,7 @@ def test_labelled_pr_previews_are_deployed_with_the_main_pages_site() -> None:
     assert "PR-controlled HTML and JavaScript are not published" not in workflow
     assert "permanent static preview" in readme
     assert "/pr-preview/<number>/" in readme
+    assert "--noindex" in workflow
 
 
 def test_pr_preview_build_checks_every_page_and_script_before_pages_deploy() -> None:
@@ -316,3 +329,107 @@ def test_preview_build_can_retry_after_a_partial_failure(tmp_path: Path, monkeyp
     assert recovered == output
     assert (output / ".nojekyll").is_file()
     assert not (output / ".planline-preview-in-progress").exists()
+
+def test_public_preview_emits_canonical_social_metadata_robots_and_sitemap(tmp_path: Path) -> None:
+    from xml.etree import ElementTree
+
+    output = build_preview(tmp_path / "public-site")
+    dashboard = (output / "index.html").read_text(encoding="utf-8")
+    about = (output / "about.html").read_text(encoding="utf-8")
+    documentation = (output / "documentation" / "index.html").read_text(encoding="utf-8")
+
+    assert '<link rel="canonical" href="https://marlucool.github.io/planline/">' in dashboard
+    assert '<meta property="og:type" content="website">' in dashboard
+    assert '<meta property="og:site_name" content="Planline">' in dashboard
+    assert '<meta name="twitter:card" content="summary_large_image">' in dashboard
+    assert '"@type":"SoftwareApplication"' in dashboard
+    assert 'href="about.html">About Planline</a>' in dashboard
+    project_file = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Planline.Setup.csproj"
+    project_version = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project_file.read_text(encoding="utf-8")).group(1)
+    assert f'"softwareVersion":"{project_version}"' in dashboard
+    assert '<link rel="canonical" href="https://marlucool.github.io/planline/about.html">' in about
+    assert '<meta property="og:title" content="Planline — Scanned Floor Plan Digitisation to CAD">' in about
+    assert '<meta name="description"' in documentation
+    assert "<title>Planline | Scanned Floor Plan Digitisation to CAD</title>" in dashboard
+    assert "<title>Planline — Projects</title>" in (Path(__file__).resolve().parents[1] / "web" / "dashboard.html").read_text(encoding="utf-8")
+    assert '<link rel="canonical" href="https://marlucool.github.io/planline/documentation/index.html">' in documentation
+
+    robots = (output / "robots.txt").read_text(encoding="utf-8")
+    assert "User-agent: *" in robots
+    assert "Allow: /planline/" in robots
+    assert "Allow: /" in robots
+    assert "Disallow: /planline/pr-preview/" not in robots
+    assert "Disallow: /planline/docs/archive/" not in robots
+    assert "https://marlucool.github.io/planline/sitemap.xml" in robots
+
+    sitemap = ElementTree.parse(output / "sitemap.xml")
+    namespace = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locations = {item.text for item in sitemap.findall(".//sm:loc", namespace)}
+    assert "https://marlucool.github.io/planline/" in locations
+    assert "https://marlucool.github.io/planline/about.html" in locations
+    assert "https://marlucool.github.io/planline/documentation/ARCHITECTURE.md.html" in locations
+    assert "https://marlucool.github.io/planline/documentation/index.html" in locations
+    assert not any("/pr-preview/" in location for location in locations)
+    assert not any("/archive/" in location for location in locations)
+    assert not any(location.endswith(("/drawing.html", "/ocr.html", "/settings.html")) for location in locations)
+
+
+
+def test_search_metadata_is_canonical_social_and_scoped_to_public_content(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "site")
+
+    for relative in (
+        "index.html",
+        "about.html",
+        "documentation/index.html",
+        "documentation/ARCHITECTURE.md.html",
+    ):
+        html = (output / relative).read_text(encoding="utf-8")
+        assert 'name="robots" content="index, follow"' in html
+        assert '<link rel="canonical" href="https://marlucool.github.io/planline/' in html
+        assert 'property="og:title"' in html
+        assert 'property="og:description"' in html
+        assert 'property="og:image" content="https://marlucool.github.io/planline/docs/rysunek.png"' in html
+        assert 'name="twitter:card" content="summary_large_image"' in html
+
+    for relative in (
+        "drawing.html",
+        "ocr.html",
+        "settings.html",
+        "documentation/archive/planline-webui-prototype/backend/app.py.html",
+        "documentation/rysunek.png.html",
+        "architecture.html",
+        "architecture.md/index.html",
+        "documentation/PLANLINE_ARCHITECTURE.md.html",
+    ):
+        html = (output / relative).read_text(encoding="utf-8")
+        assert 'name="robots" content="noindex, nofollow"' in html
+
+    sitemap = (output / "sitemap.xml").read_text(encoding="utf-8")
+    assert "https://marlucool.github.io/planline/" in sitemap
+    assert "https://marlucool.github.io/planline/about.html" in sitemap
+    assert "documentation/ARCHITECTURE.md.html" in sitemap
+    assert "documentation/archive/" not in sitemap
+    assert "drawing.html" not in sitemap
+    assert "ocr.html" not in sitemap
+
+    robots = (output / "robots.txt").read_text(encoding="utf-8")
+    # PR preview pages carry a page-level noindex directive. Do not robots-block
+    # them, because crawlers must fetch the page to observe that directive.
+    assert "Allow: /planline/" in robots
+    assert "Disallow: /planline/pr-preview/" not in robots
+    assert "Sitemap: https://marlucool.github.io/planline/sitemap.xml" in robots
+
+
+def test_pull_request_preview_noindexes_every_generated_content_page(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "pr-preview" / "12", noindex=True)
+    for page in output.rglob("*.html"):
+        # Original supporting files are copied under docs/ for download and
+        # reference. They are not generated site pages and may contain legacy HTML.
+        if page.relative_to(output).parts[0] == "docs":
+            continue
+        html = page.read_text(encoding="utf-8")
+        assert 'name="robots" content="noindex, nofollow"' in html, page.relative_to(output)
+        assert '<link rel="canonical"' in html
+    assert not (output / "sitemap.xml").exists()
+    assert not (output / "robots.txt").exists()
