@@ -71,6 +71,7 @@ The following routes are provided by the local FastAPI backend. Core application
 | `POST /api/validate-dimension-chain` | Check the arithmetic of a manually supplied dimension chain. |
 | `POST /api/solve-dimension-constraints` | Solve explicitly reviewed X/Y constraints and report conflicts or unresolved spans. |
 | `POST /api/reconstruct-wall-draft` | Generate reviewable wall-face draft edges from verified dimensions and associations. |
+| `POST /api/automatic-wall-preview` | Turn axis-aligned wall detections into editable, unscaled source-pixel wall-face preview edges immediately after upload analysis. |
 | `POST /api/geometry-qa` | Assess a geometry snapshot for draft DXF export readiness without modifying it; measured-CAD certification is always false. |
 | `POST /api/export-dxf` | Export reviewed geometry and annotations as layered DXF. |
 | `GET /api/dwg-capability` | Report whether the optional ODA File Converter is available. |
