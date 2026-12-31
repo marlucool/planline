@@ -1991,7 +1991,8 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             page.locator("#deleteWall").click()
             assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
             assert page.locator("#junctionCandidateList article").count() == 2
-            assert page.locator("#junctionReviewSummary").inner_text() == "1 joined · 1 to review"
+            # Both surviving right-side corner joins are still valid and remain joined.
+            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
             with page.expect_download() as pruned_download_info:
                 page.locator("#saveProject").click()
             pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
