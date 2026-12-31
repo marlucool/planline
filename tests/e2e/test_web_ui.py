@@ -925,7 +925,11 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "buffer": json.dumps(project_payload).encode("utf-8"),
             })
             page.wait_for_function(
-                "document.querySelector('#resultStatus').textContent === 'DETECTION COMPLETE'"
+                "() => document.querySelector('#resultStatus')?.textContent === 'DETECTION COMPLETE' || " +
+                "document.querySelector('#notice b')?.textContent === 'Could not open project'"
+            )
+            assert page.locator("#resultStatus").inner_text() == "DETECTION COMPLETE", (
+                "Saved analysis project was rejected: " + page.locator("#notice span").inner_text()
             )
             assert page.locator(".dimension-text-value").input_value() == "2685 mm"
             assert page.locator(".dimension-text-style").input_value() == "handwritten"
@@ -1937,7 +1941,13 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "mimeType": "application/vnd.planline.project+json",
                 "buffer": json.dumps(adjusted_project).encode("utf-8")
             })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            page.wait_for_function(
+                "() => ['Project opened', 'Could not open project'].includes(" +
+                "document.querySelector('#notice b')?.textContent)"
+            )
+            assert page.locator("#notice b").inner_text() == "Project opened", (
+                "Valid dimension-network project was rejected: " + page.locator("#notice span").inner_text()
+            )
             assert page.locator("#undoDimensionNetwork").is_visible()
             assert page.locator("#undoDimensionNetwork").is_enabled()
             assert wall_face_coordinates(adjusted_project, "det-006", "y") == [230.0, 240.0]
