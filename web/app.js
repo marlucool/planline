@@ -1059,8 +1059,9 @@ function getReviewableRoomLoops() {
     segment.created_by_reconstruction === true || segment.created_by_auto_preview === true
   );
   const candidates = (state.reconstruction?.junction_candidates || [])
-    .filter((candidate) => candidate.review_status === "joined" &&
-      Array.isArray(candidate.endpoints) && candidate.endpoints.length === 2);
+    .filter((candidate) => ["pending", "joined"].includes(candidate.review_status || "pending") &&
+      Array.isArray(candidate.endpoints) && candidate.endpoints.length === 2 &&
+      (candidate.segment_ids || []).every((id) => segments.some((segment) => segment.id === id)));
   if (segments.length < 3 || candidates.length < 3) return [];
 
   const parent = new Map();
@@ -1201,7 +1202,8 @@ function renderRoomLoopReview() {
     const copy = document.createElement("div");
     copy.className = "junction-candidate-copy";
     const title = document.createElement("strong");
-    title.textContent = "Closed outline " + (index + 1) + " · " +
+    title.textContent = (state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+      ? "Possible outline " : "Closed outline ") + (index + 1) + " · " +
       candidate.segment_ids.length + " wall edges";
     const detail = document.createElement("small");
     const scaleX = state.reconstruction?.scale?.pixels_per_mm_x;
@@ -1209,8 +1211,11 @@ function renderRoomLoopReview() {
     const areaM2 = scaleX > 0 && scaleY > 0
       ? candidate.area_px2 / (scaleX * scaleY) / 1000000
       : null;
+    const pendingConnections = (state.reconstruction?.junction_candidates || [])
+      .filter((item) => item.review_status !== "joined").length;
     detail.textContent = areaM2 === null
-      ? Math.round(candidate.area_px2) + " px²"
+      ? Math.round(candidate.area_px2) + " px² · provisional source-pixel outline" +
+        (pendingConnections ? " · " + pendingConnections + " endpoint connection(s) still need review" : "")
       : areaM2.toFixed(2) + " m² · dimension-scaled draft";
     copy.append(title, detail);
     const button = document.createElement("button");
