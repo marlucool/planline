@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const PREVIEW_MODE = window.PLANLINE_PREVIEW === true;
-const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, reconstruction: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
+const state = { file: null, objectUrl: null, result: null, projectSaveInProgress: false, projectSaveStatus: "idle", previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, reconstruction: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
 
 // A direct workflow link takes priority over asynchronous demo/API progress updates.
 let workflowNavigationStage = null;
@@ -10,7 +10,7 @@ function updateProjectSaveControl() {
   const button = $("#saveProject");
   if (!button) return;
   const blocked = state.staleDimensionIds.size > 0;
-  button.disabled = !state.file || !state.result || blocked;
+  button.disabled = state.projectSaveInProgress || !state.file || !state.result || blocked;
   button.title = blocked
     ? "Re-interpret and manually verify the affected saved dimensions before saving."
     : state.result
@@ -3540,18 +3540,36 @@ function decodeFileBase64(value) {
 }
 
 async function saveProject() {
+  if (state.projectSaveInProgress) return;
+  const button = $("#saveProject");
+  const originalLabel = button?.textContent || "Save project";
+  state.projectSaveInProgress = true;
+  state.projectSaveStatus = "preparing";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Saving…";
+  }
   try {
     await saveProjectSnapshot();
+    if (state.projectSaveStatus !== "blocked") state.projectSaveStatus = "saved";
   } catch (error) {
+    state.projectSaveStatus = "failed";
     showNotice(
       "Could not save project",
       error?.message || "Planline could not package the current drawing. Your open workspace has not been changed."
     );
+  } finally {
+    state.projectSaveInProgress = false;
+    if (button) {
+      button.textContent = originalLabel;
+      updateProjectSaveControl();
+    }
   }
 }
 
 async function saveProjectSnapshot() {
   if (state.staleDimensionIds.size) {
+    state.projectSaveStatus = "blocked";
     showNotice(
       "Revalidate saved dimensions before saving",
       "Some cached dimension values could not be confirmed by the current parser. Re-interpret those entries and manually verify them first; the original project file remains unchanged."
@@ -3599,19 +3617,25 @@ async function saveProjectSnapshot() {
         : null,
     review
   }));
+  state.projectSaveStatus = "encoding-source";
   snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  state.projectSaveStatus = "serializing";
 
   const safeStem = (sourceFile.name || "drawing")
     .replace(/\.[^.]+$/, "")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .slice(0, 60) || "drawing";
-  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/vnd.planline.project+json" });
+  const serializedProject = JSON.stringify(snapshot);
+  const blob = new Blob([serializedProject], { type: "application/vnd.planline.project+json" });
+  state.projectSaveStatus = "creating-download";
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = safeStem + ".planline";
   document.body.append(link);
+  state.projectSaveStatus = "triggering-download";
   link.click();
+  state.projectSaveStatus = "download-clicked";
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   window.PlanlineRecentProjects?.record(safeStem + ".planline", sourceFile.name);
