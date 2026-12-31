@@ -1127,10 +1127,23 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             click_drawing_fraction(0.05, 0.90)
             click_drawing_fraction(0.20, 0.90)
             page.locator("#drawRoomTool").click()
-            click_drawing_fraction(0.375, 0.30)
-            click_drawing_fraction(0.525, 0.30)
-            click_drawing_fraction(0.525, 0.50)
-            click_drawing_fraction(0.375, 0.50)
+
+            # Exercise the real room-finalisation path with source-space
+            # vertices. The legacy project already contains geometry, so
+            # pointer snapping can intentionally collapse nearby clicks into
+            # existing corners; this regression is about safe ID allocation.
+            page.evaluate("""() => {
+                const width = state.result.image.width;
+                const height = state.result.image.height;
+                state.geometry.pendingRoom = [
+                    { x: width * 0.72, y: height * 0.72 },
+                    { x: width * 0.92, y: height * 0.72 },
+                    { x: width * 0.92, y: height * 0.92 },
+                    { x: width * 0.72, y: height * 0.92 }
+                ];
+                renderGeometryControls();
+            }""")
+            assert page.locator("#finishRoom").is_enabled()
             page.locator("#finishRoom").click()
             assert page.locator("#saveProject").is_enabled()
             save_preflight = page.evaluate("""() => ({
