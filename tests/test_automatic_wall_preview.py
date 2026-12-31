@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 
 from planline import api
 
@@ -23,8 +27,8 @@ def test_automatic_wall_preview_creates_two_source_pixel_faces_per_axis_aligned_
             "source_height": 300,
             "source_page_index": 2,
             "detections": [
-                _wall("horizontal", (10, 20, 110, 30)),
-                _wall("vertical", (100, 30, 110, 120)),
+                _wall("det-001", (10, 20, 110, 30)),
+                _wall("det-002", (100, 30, 110, 120)),
             ],
         },
     )
@@ -42,6 +46,14 @@ def test_automatic_wall_preview_creates_two_source_pixel_faces_per_axis_aligned_
     assert payload["segments"][0]["source_page_index"] == 2
     assert all(item["created_by_auto_preview"] for item in payload["segments"])
     assert payload["junction_candidates"]
+
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "schemas" / "planline-project-v1.schema.json").read_text()
+    )
+    Draft202012Validator(schema["properties"]["reconstruction"]).validate(payload)
+    geometry_item_schema = schema["properties"]["geometry"]["items"]
+    for segment in payload["segments"]:
+        Draft202012Validator(geometry_item_schema).validate(segment)
 
 
 def test_automatic_wall_preview_skips_ambiguous_and_non_wall_detections() -> None:
