@@ -28,7 +28,8 @@ def test_windows_installer_runs_a_nightly_non_release_smoke_build() -> None:
     assert "actions/checkout@v7" in workflow
     assert workflow.count("persist-credentials: false") == 2
     # A scheduled smoke build must never satisfy the publishing condition.
-    release_condition = re.search(r"(?m)^    if: (.+)$", workflow[workflow.index("  release:\\n"):])
+    release_section = workflow.split("  release:", 1)[1]
+    release_condition = re.search(r"(?m)^    if: (.+)$", release_section)
     assert release_condition
     assert "startsWith(github.ref, 'refs/tags/planline-v')" in release_condition.group(1)
     assert "github.ref == 'refs/heads/main'" in release_condition.group(1)
