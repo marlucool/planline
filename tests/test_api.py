@@ -145,6 +145,15 @@ def test_analyse_returns_regions_without_fabricating_ocr(monkeypatch) -> None:
 
 
 
+
+def test_deskew_control_is_opt_in_and_submitted_with_analysis() -> None:
+    drawing_html = (api.WEB_DIR / "index.html").read_text(encoding="utf-8")
+    drawing_js = (api.WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert '<input id="deskewControl" type="checkbox">' in drawing_html
+    assert 'id="deskewStatus"' in drawing_html
+    assert 'form.append("deskew", String($("#deskewControl").checked));' in drawing_js
+
+
 def test_analyse_applies_opt_in_skew_correction_before_detection(monkeypatch) -> None:
     observed: dict[str, object] = {}
 
