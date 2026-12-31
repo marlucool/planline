@@ -992,6 +992,27 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "invalid project analysis data",
             )
 
+            oversized_review_text = json.loads(json.dumps(project_payload))
+            oversized_review_text["review"]["manual_dimension_text_review"][0]["raw_text"] = "9" * 257
+            assert_bad_analysis_is_rejected(
+                oversized_review_text,
+                "oversized-review-text.planline",
+                "invalid project review metadata",
+            )
+
+            malformed_ocr_suggestion = json.loads(json.dumps(project_payload))
+            review_entry = malformed_ocr_suggestion["review"]["manual_dimension_text_review"][0]
+            review_entry["ocr_suggestion"] = {
+                "detection_id": review_entry["detection_id"],
+                "text": {"unexpected": "object"},
+                "confidence": 0.93,
+            }
+            assert_bad_analysis_is_rejected(
+                malformed_ocr_suggestion,
+                "malformed-ocr-suggestion.planline",
+                "invalid project review metadata",
+            )
+
             # Declared source size and base64 payload length must agree before
             # atob allocates the decoded source buffer.
             oversized_embedded_source = json.loads(json.dumps(project_payload))
