@@ -1009,6 +1009,24 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             page.locator("#previewImage").click(position={"x": 150, "y": 150})
             page.locator("#finishRoom").click()
             assert page.locator("#saveProject").is_enabled()
+            save_preflight = page.evaluate("""() => ({
+                source_name: state.file?.name || null,
+                has_result: Boolean(state.result),
+                stale_dimension_ids: [...state.staleDimensionIds],
+                review_ready: Boolean(buildReviewObject()),
+                manual_wall_ids: state.geometry.segments
+                    .filter((item) => item.created_by_user === true)
+                    .map((item) => item.id),
+                room_ids: state.geometry.rooms.map((item) => item.id),
+                pending_room_vertices: state.geometry.pendingRoom.length
+            })""")
+            assert save_preflight["source_name"] == "plan.png", json.dumps(save_preflight)
+            assert save_preflight["has_result"], json.dumps(save_preflight)
+            assert save_preflight["stale_dimension_ids"] == [], json.dumps(save_preflight)
+            assert save_preflight["review_ready"], json.dumps(save_preflight)
+            assert len(save_preflight["manual_wall_ids"]) == 2, json.dumps(save_preflight)
+            assert len(save_preflight["room_ids"]) == 2, json.dumps(save_preflight)
+            assert save_preflight["pending_room_vertices"] == 0, json.dumps(save_preflight)
             with page.expect_download() as migrated_download_info:
                 page.locator("#saveProject").click()
             migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
