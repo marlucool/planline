@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const PREVIEW_MODE = window.PLANLINE_PREVIEW === true;
-const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, projectSaveInProgress: false, projectSaveStatus: "idle", reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
+const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, projectSaveInProgress: false, projectSaveStatus: "idle", projectSourceBase64: null, projectSourceFileRef: null, reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
 
 // A direct workflow link takes priority over asynchronous demo/API progress updates.
 let workflowNavigationStage = null;
@@ -270,6 +270,11 @@ function setFile(file, options = {}) {
   $("#previewImage").onload = null;
   $("#previewImage").onerror = null;
   state.file = file;
+  // A newly selected source invalidates the cached embedded bytes from a
+  // previously opened project. Project restore installs a new cache after
+  // setFile() completes.
+  state.projectSourceBase64 = null;
+  state.projectSourceFileRef = null;
   document.body.dataset.planlineStage = "selected";
   state.reconstruction = null;
   $("#reconstructionStatus").textContent = "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
@@ -3684,6 +3689,8 @@ async function saveProjectSnapshot() {
   }
   const sourceFile = state.file;
   const sourceResult = state.result;
+  const reusableSourceBase64 = state.projectSourceFileRef === sourceFile
+    ? state.projectSourceBase64 : null;
   if (!sourceFile || !sourceResult) return;
   const review = buildReviewObject();
   if (!review) return;
@@ -3723,8 +3730,16 @@ async function saveProjectSnapshot() {
         : null,
     review
   }));
-  state.projectSaveStatus = "encoding-source";
-  snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  if (typeof reusableSourceBase64 === "string") {
+    // Reuse bytes that were decoded, size-checked and embedded by the
+    // importer. This avoids a second asynchronous read of its reconstructed
+    // File object and guarantees that the original source is preserved.
+    state.projectSaveStatus = "reusing-embedded-source";
+    snapshot.source.data_base64 = reusableSourceBase64;
+  } else {
+    state.projectSaveStatus = "encoding-source";
+    snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  }
   state.projectSaveStatus = "serializing";
 
   const safeStem = (sourceFile.name || "drawing")
@@ -4088,6 +4103,10 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       lastModified: project.source.last_modified || Date.now()
     });
     setFile(sourceFile, { projectSource: true });
+    // Keep the exact validated source bytes with this File object so a later
+    // save does not need to read the reconstructed File a second time.
+    state.projectSourceBase64 = project.source.data_base64;
+    state.projectSourceFileRef = sourceFile;
     state.result = project.analysis_result;
     // Keep saving disabled while asynchronous parser revalidation is in flight.
     state.staleDimensionIds = new Set(["project-restore-pending"]);
