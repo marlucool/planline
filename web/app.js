@@ -1399,15 +1399,17 @@ function renderGeometryQaReport() {
 function renderGeometryControls() {
   const geometry = state.geometry;
   const wallCount = geometry?.segments?.length || 0;
+  const autoPreviewCount = (geometry?.segments || []).filter((segment) => segment.created_by_auto_preview).length;
   const reconstructedCount = (geometry?.segments || []).filter((segment) => segment.created_by_reconstruction).length;
-  const manualCount = wallCount - reconstructedCount;
+  const manualCount = wallCount - reconstructedCount - autoPreviewCount;
   const roomCount = geometry?.rooms?.length || 0;
   const openingCount = geometry?.openings?.length || 0;
   const dimensionCount = collectReviewedDimensionAnnotations().length;
   if (!$("#geometryCount")) return;
   const geometryLabels = [];
   if (manualCount) geometryLabels.push(manualCount + " manual wall" + (manualCount === 1 ? "" : "s"));
-  if (reconstructedCount) geometryLabels.push(reconstructedCount + " detected draft");
+  if (autoPreviewCount) geometryLabels.push(autoPreviewCount + " automatic preview edge" + (autoPreviewCount === 1 ? "" : "s"));
+  if (reconstructedCount) geometryLabels.push(reconstructedCount + " dimension-scaled draft edge" + (reconstructedCount === 1 ? "" : "s"));
   if (openingCount) geometryLabels.push(openingCount + " opening marker" + (openingCount === 1 ? "" : "s"));
   $("#geometryCount").textContent = geometryLabels.join(" · ") || "No wall edges yet";
   $("#reconstructWalls").disabled = !state.result || PREVIEW_MODE;
@@ -1425,7 +1427,9 @@ function renderGeometryControls() {
   $("#exportGeometry").disabled = wallCount === 0 && roomCount === 0 && openingCount === 0;
   const noExportGeometry = wallCount === 0 && roomCount === 0 &&
     openingCount === 0 && dimensionCount === 0;
-  $("#exportDxf").disabled = PREVIEW_MODE || noExportGeometry;
+  const unscaledAutomaticPreview = autoPreviewCount > 0 &&
+    !state.reconstruction?.scale && !state.calibration?.applied;
+  $("#exportDxf").disabled = PREVIEW_MODE || noExportGeometry || unscaledAutomaticPreview;
   const geometryQaBundle = buildGeometryExportPayload();
   const geometryQaSignature = geometryQaBundle ? JSON.stringify(geometryQaBundle.payload) : null;
   if (state.geometryQaResult && state.geometryQaSignature !== geometryQaSignature) {
@@ -1434,7 +1438,7 @@ function renderGeometryControls() {
   }
   $("#assessGeometry").disabled = PREVIEW_MODE || !geometryQaBundle;
   renderGeometryQaReport();
-  $("#exportDwg").disabled = PREVIEW_MODE || noExportGeometry || !state.dwgAvailable;
+  $("#exportDwg").disabled = PREVIEW_MODE || noExportGeometry || !state.dwgAvailable || unscaledAutomaticPreview;
   $("#drawWallTool").classList.toggle("active-tool", geometry.mode === "draw_wall");
   $("#drawRoomTool").classList.toggle("active-tool", geometry.mode === "draw_room");
   $("#selectWallTool").classList.toggle("active-tool", geometry.mode === "select");
@@ -1819,6 +1823,67 @@ function clearManualWalls() {
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
 }
 
+async function generateAutomaticWallPreview(analysisResult = state.result) {
+  if (!analysisResult || PREVIEW_MODE) return;
+  const output = $("#reconstructionStatus");
+  output.dataset.state = "";
+  output.textContent = "Creating an initial wall outline from the detected wall regions…";
+  try {
+    const response = await fetch("/api/automatic-wall-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source_width: analysisResult.image.width,
+        source_height: analysisResult.image.height,
+        source_page_index: analysisResult.source?.page_index ?? 0,
+        detections: analysisResult.detections || []
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || "The automatic wall preview could not be created.");
+    // A late response from an earlier analysis must never replace the active
+    // drawing's geometry.
+    if (state.result !== analysisResult) return;
+
+    const retainedSegments = state.geometry.segments.filter(
+      (segment) => !segment.created_by_auto_preview && !segment.created_by_reconstruction
+    );
+    state.geometry.segments = [...retainedSegments, ...(result.segments || [])];
+    state.geometry.selectedId = null;
+    state.reconstruction = result;
+    state.dimensionGraphResult = null;
+    state.dimensionGraphSolvedGeometrySignature = null;
+    state.dimensionGraphAdjustmentUndo = null;
+    const networkResult = $("#dimensionNetworkResult");
+    networkResult.replaceChildren();
+    networkResult.classList.add("hidden");
+    networkResult.removeAttribute("data-status");
+    renderGeometryControls();
+
+    const edgeCount = result.segments?.length || 0;
+    const skipped = result.skipped_walls?.length || 0;
+    output.dataset.state = skipped || !edgeCount ? "warning" : "success";
+    output.textContent = edgeCount
+      ? "Automatically created " + edgeCount + " editable wall-face preview edges from " +
+        result.wall_regions_used + " detected wall regions. This preview is in source-image pixels, not millimetres. " +
+        (skipped ? skipped + " ambiguous/diagonal wall regions were skipped. " : "") +
+        "Verify the edges, then confirm dimensions and rebuild to establish the CAD scale."
+      : "No clear horizontal/vertical wall regions were detected, so no automatic edges were created. " +
+        "Try another image cleanup or detector threshold, or draw the missing walls manually.";
+    if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
+    if (edgeCount) {
+      showNotice(
+        "Initial wall geometry created",
+        "Planline created a provisional pixel-space wall outline from the detected wall regions. Review it against the scan; verify dimensions before calibrated CAD export."
+      );
+    }
+  } catch (error) {
+    if (state.result !== analysisResult) return;
+    output.dataset.state = "error";
+    output.textContent = error.message || "The automatic wall preview could not be created.";
+  }
+}
+
 async function reconstructWallDraft() {
   if (!state.result || PREVIEW_MODE) return;
   const button = $("#reconstructWalls");
@@ -1869,7 +1934,9 @@ async function reconstructWallDraft() {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.detail || "The measured wall draft could not be built.");
 
-    const manualSegments = state.geometry.segments.filter((segment) => !segment.created_by_reconstruction);
+    const manualSegments = state.geometry.segments.filter(
+      (segment) => !segment.created_by_reconstruction && !segment.created_by_auto_preview
+    );
     state.geometry.segments = [...manualSegments, ...(result.segments || [])];
     state.geometry.selectedId = null;
     state.reconstruction = result;
@@ -3467,6 +3534,10 @@ async function analyse() {
     $("#detectStep").classList.add("complete");
     renderResults(payload);
     updateWorkflow("review");
+    // Produce editable source-pixel wall-face candidates immediately. OCR and
+    // reviewed dimensions can later replace this provisional geometry with a
+    // metric-scaled draft; no unit scale is guessed here.
+    await generateAutomaticWallPreview(payload);
     if (state.ocrCapabilitiesPromise) await state.ocrCapabilitiesPromise;
     if (state.result === payload && state.ocrReady && payload.dimension_regions?.length) {
       void runOcrOnCandidates();
@@ -3504,8 +3575,10 @@ function buildReviewObject() {
       model: result.analysis_mode === "manual_geometry_only" ? "none" : "yolo_floorplan.pt",
       confidence_threshold: result.analysis_mode === "manual_geometry_only"
         ? null : result.confidence_threshold ?? 0.25,
-      status: state.reconstruction ? "dimension_constrained_wall_edge_draft" :
-        result.analysis_mode === "manual_geometry_only" ? "manual_geometry_only" : "candidate_detection_only",
+      status: state.reconstruction?.scale ? "dimension_constrained_wall_edge_draft" :
+        state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+          ? "automatic_unscaled_wall_preview"
+          : result.analysis_mode === "manual_geometry_only" ? "manual_geometry_only" : "candidate_detection_only",
       preprocessing: result.preprocessing || { brightness: 0, contrast: 1, method: "linear_intensity_only" },
       default_dimension_unit: $("#drawingDimensionUnit").value || null,
       ocr_model_id: state.ocrModelId,
@@ -3526,6 +3599,9 @@ function buildReviewObject() {
     })),
     manual_geometry: state.geometry.segments
       .filter((segment) => segment.created_by_user === true)
+      .map((segment) => ({ ...segment })),
+    automatic_wall_preview: state.geometry.segments
+      .filter((segment) => segment.created_by_auto_preview === true)
       .map((segment) => ({ ...segment })),
     dimension_driven_wall_draft: state.geometry.segments
       .filter((segment) => segment.created_by_reconstruction === true)
@@ -3604,9 +3680,11 @@ function buildReviewObject() {
         ? "No detector candidates or measured dimensions are present in this manual-only project."
         : "Bounding boxes are detector candidates, not measured wall geometry.",
       "Manual wall segments are user-created linework and have not been independently validated or topologically connected.",
-      state.reconstruction
+      state.reconstruction?.scale
         ? "Dimension-constrained detected wall-face edges are included as editable draft geometry. They are not topologically joined or certified, and no room, opening or diagonal-wall reconstruction is included."
-        : "No dimension-constrained CAD geometry has been generated."
+        : state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+          ? "An automatic pixel-space wall-face preview is included. It is not metric CAD geometry; dimension verification is required before scaled reconstruction or DXF/DWG export."
+          : "No automatic wall geometry has been generated."
     ]
   };
   return review;
