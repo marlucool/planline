@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -1091,6 +1091,146 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "document.documentElement.scrollWidth <= window.innerWidth"
             )
 
+            # Old or edited v1 projects can contain higher manual IDs than
+            # their saved counters (or omit the counters entirely). Creating
+            # new geometry must never reuse an existing wall or room ID.
+            const_legacy_project = json.loads(json.dumps(project_payload))
+            const_legacy_project["geometry"][0]["id"] = "manual-wall-009"
+            const_legacy_project["rooms"][0]["id"] = "manual-room-007"
+            const_legacy_project["geometry_next_id"] = 1
+            const_legacy_project["room_next_id"] = 1
+            const_legacy_project["opening_next_id"] = 1
+            page.locator("#projectInput").set_input_files({
+                "name": "stale-project-counters.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(const_legacy_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "() => document.querySelector('#projectInput')?.files.length === 0 && " +
+                "document.querySelector('#notice b')?.textContent === 'Project opened'"
+            )
+            assert page.locator("#saveProject").is_enabled()
+            page.locator("#fitView").click()
+            page.locator("#drawWallTool").click()
+            page.locator("#previewImage").click(position={"x": 20, "y": 270})
+            page.locator("#previewImage").click(position={"x": 80, "y": 270})
+            page.locator("#drawRoomTool").click()
+            page.locator("#previewImage").click(position={"x": 150, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 150})
+            page.locator("#previewImage").click(position={"x": 150, "y": 150})
+            page.locator("#finishRoom").click()
+            assert page.locator("#saveProject").is_enabled()
+            save_preflight = page.evaluate("""() => ({
+                source_name: state.file?.name || null,
+                has_result: Boolean(state.result),
+                source_bytes_reusable: state.projectSourceFileRef === state.file &&
+                    typeof state.projectSourceBase64 === "string",
+                stale_dimension_ids: [...state.staleDimensionIds],
+                review_ready: Boolean(buildReviewObject()),
+                manual_wall_ids: state.geometry.segments
+                    .filter((item) => item.created_by_user === true)
+                    .map((item) => item.id),
+                room_ids: state.geometry.rooms.map((item) => item.id),
+                pending_room_vertices: state.geometry.pendingRoom.length
+            })""")
+            assert save_preflight["source_name"] == "plan.png", json.dumps(save_preflight)
+            assert save_preflight["has_result"], json.dumps(save_preflight)
+            assert save_preflight["source_bytes_reusable"], json.dumps(save_preflight)
+            assert save_preflight["stale_dimension_ids"] == [], json.dumps(save_preflight)
+            assert save_preflight["review_ready"], json.dumps(save_preflight)
+            assert len(save_preflight["manual_wall_ids"]) == 2, json.dumps(save_preflight)
+            assert len(save_preflight["room_ids"]) == 2, json.dumps(save_preflight)
+            assert save_preflight["pending_room_vertices"] == 0, json.dumps(save_preflight)
+            page.evaluate("""() => {
+                window.__planlineSaveClick = false;
+                window.__planlineSaveError = null;
+                document.querySelector("#saveProject").addEventListener(
+                    "click", () => { window.__planlineSaveClick = true; },
+                    { capture: true, once: true }
+                );
+                window.addEventListener("unhandledrejection", (event) => {
+                    window.__planlineSaveError = String(event.reason?.message || event.reason);
+                }, { once: true });
+                window.addEventListener("error", (event) => {
+                    window.__planlineSaveError = String(event.message || event.error);
+                }, { once: true });
+            }""")
+            try:
+                with page.expect_download(timeout=8000) as migrated_download_info:
+                    page.locator("#saveProject").click()
+            except PlaywrightTimeoutError as error:
+                save_diagnostics = page.evaluate("""() => ({
+                    click_received: window.__planlineSaveClick,
+                    notice: document.querySelector('#notice b')?.textContent || null,
+                    detail: document.querySelector('#notice span')?.textContent || null,
+                    error: window.__planlineSaveError,
+                    save_status: state.projectSaveStatus || null,
+                    save_in_progress: Boolean(state.projectSaveInProgress),
+                    button_text: document.querySelector('#saveProject')?.textContent || null,
+                    source_size: state.file?.size ?? null,
+                    has_array_buffer: typeof state.file?.arrayBuffer === "function",
+                    save_disabled: document.querySelector('#saveProject')?.disabled ?? null,
+                    stale_dimension_ids: [...state.staleDimensionIds]
+                })""")
+                raise AssertionError(
+                    "Planline did not produce a project download: " + json.dumps(save_diagnostics)
+                ) from error
+            migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
+            migrated_wall_ids = [
+                item["id"] for item in migrated_project["geometry"]
+                if item.get("created_by_user") is True
+            ]
+            migrated_room_ids = [item["id"] for item in migrated_project["rooms"]]
+            assert "manual-wall-009" in migrated_wall_ids
+            assert "manual-wall-010" in migrated_wall_ids
+            assert len(migrated_wall_ids) == len(set(migrated_wall_ids))
+            assert "manual-room-007" in migrated_room_ids
+            assert "manual-room-008" in migrated_room_ids
+            assert len(migrated_room_ids) == len(set(migrated_room_ids))
+
+            # The shared allocator must also handle opening markers and refuse
+            # unsafe suffixes without wrapping or reusing an existing ID.
+            allocation_results = page.evaluate("""() => {
+                const max = Number.MAX_SAFE_INTEGER;
+                return ["manual-wall", "manual-room", "manual-opening"].map((prefix) => {
+                    const existing = [{ id: prefix + "-" + String(max) }];
+                    const next = nextProjectIdCounter(1, existing, prefix);
+                    return {
+                        prefix,
+                        next,
+                        allocation: allocateProjectId(prefix, existing, next)
+                    };
+                });
+            }""")
+            assert [item["prefix"] for item in allocation_results] == [
+                "manual-wall", "manual-room", "manual-opening"
+            ]
+            assert all(item["next"] == 9007199254740991 for item in allocation_results)
+            assert all(item["allocation"] is None for item in allocation_results)
+
+            # The detected closed-room-loop action must use the same exhausted
+            # ID guard instead of incrementing past JavaScript's safe integer.
+            room_exhaustion = page.evaluate("""() => {
+                const roomCount = state.geometry.rooms.length;
+                state.geometry.nextRoomId = Number.MAX_SAFE_INTEGER;
+                addRoomLoopCandidate({
+                    vertices_px: [
+                        { x: 17, y: 17 }, { x: 27, y: 17 }, { x: 27, y: 27 }
+                    ]
+                });
+                return {
+                    before: roomCount,
+                    after: state.geometry.rooms.length,
+                    counter: state.geometry.nextRoomId,
+                    notice: document.querySelector('#notice b')?.textContent
+                };
+            }""")
+            assert room_exhaustion["after"] == room_exhaustion["before"]
+            assert room_exhaustion["counter"] == 9007199254740991
+            assert room_exhaustion["notice"] == "Geometry ID limit reached"
+
+            
             # Duplicate saved review records must not overwrite the first
             # record mapped to a drawing row.
             duplicate_project = json.loads(json.dumps(project_payload))
