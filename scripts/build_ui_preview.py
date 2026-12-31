@@ -256,8 +256,9 @@ def rewrite_routes(html: str) -> str:
 def prepare_page(source: Path, destination: Path) -> set[str]:
     """Rewrite one page and return its local stylesheet/script dependencies."""
     html = rewrite_routes(source.read_text(encoding="utf-8"))
-    if source.name == "dashboard.html":
+    if source.name == "dashboard.html" and (WEB / "about.html").is_file():
         # This link is public-site navigation only; local desktop templates stay unchanged.
+        # Older PR previews may not yet contain the optional About source page.
         html = html.replace(
             '<a href="https://github.com/marlucool/planline" target="_blank" rel="noreferrer">Source repository ↗</a>',
             '<a href="about.html">About Planline</a> · '
