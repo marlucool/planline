@@ -165,7 +165,7 @@ def _assess_wall_topology(request: ManualGeometryDXFRequest) -> dict[str, Any]:
     assessed["detail"] = (
         f"{connected_components} connected wall component(s), "
         f"{open_endpoint_clusters} open endpoint cluster(s), and "
-        f"{junction_clusters} multi-wall junction cluster(s) were found "
+        f"{junction_clusters} endpoint-junction cluster(s) (three or more distinct wall ends) were found "
         f"using a {tolerance:g}px advisory tolerance. Open ends and separate "
         "components can be intentional; review them against the source drawing."
     )
