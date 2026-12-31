@@ -929,7 +929,7 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "document.querySelector('#notice b')?.textContent === 'Could not open project'"
             )
             assert page.locator("#resultStatus").inner_text() == "DETECTION COMPLETE", (
-                "Saved analysis project was rejected: " + page.locator("#notice span").inner_text()
+                "Saved analysis project was rejected: " + page.locator("#notice span").inner_text() + "; review validator=" + page.evaluate("() => window.__planlineProjectReviewValidationFailure")
             )
             assert page.locator(".dimension-text-value").input_value() == "2685 mm"
             assert page.locator(".dimension-text-style").input_value() == "handwritten"
@@ -1972,7 +1972,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "document.querySelector('#notice b')?.textContent)"
             )
             assert page.locator("#notice b").inner_text() == "Project opened", (
-                "Valid dimension-network project was rejected: " + page.locator("#notice span").inner_text()
+                "Valid dimension-network project was rejected: " + page.locator("#notice span").inner_text() + "; review validator=" + page.evaluate("() => window.__planlineProjectReviewValidationFailure")
             )
             assert page.locator("#undoDimensionNetwork").is_visible()
             assert page.locator("#undoDimensionNetwork").is_enabled()
