@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -1027,8 +1027,37 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert len(save_preflight["manual_wall_ids"]) == 2, json.dumps(save_preflight)
             assert len(save_preflight["room_ids"]) == 2, json.dumps(save_preflight)
             assert save_preflight["pending_room_vertices"] == 0, json.dumps(save_preflight)
-            with page.expect_download() as migrated_download_info:
-                page.locator("#saveProject").click()
+            page.evaluate("""() => {
+                window.__planlineSaveClick = false;
+                window.__planlineSaveError = null;
+                document.querySelector("#saveProject").addEventListener(
+                    "click", () => { window.__planlineSaveClick = true; },
+                    { capture: true, once: true }
+                );
+                window.addEventListener("unhandledrejection", (event) => {
+                    window.__planlineSaveError = String(event.reason?.message || event.reason);
+                }, { once: true });
+                window.addEventListener("error", (event) => {
+                    window.__planlineSaveError = String(event.message || event.error);
+                }, { once: true });
+            }""")
+            try:
+                with page.expect_download(timeout=8000) as migrated_download_info:
+                    page.locator("#saveProject").click()
+            except PlaywrightTimeoutError as error:
+                save_diagnostics = page.evaluate("""() => ({
+                    click_received: window.__planlineSaveClick,
+                    notice: document.querySelector('#notice b')?.textContent || null,
+                    detail: document.querySelector('#notice span')?.textContent || null,
+                    error: window.__planlineSaveError,
+                    source_size: state.file?.size ?? null,
+                    has_array_buffer: typeof state.file?.arrayBuffer === "function",
+                    save_disabled: document.querySelector('#saveProject')?.disabled ?? null,
+                    stale_dimension_ids: [...state.staleDimensionIds]
+                })""")
+                raise AssertionError(
+                    "Planline did not produce a project download: " + json.dumps(save_diagnostics)
+                ) from error
             migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
             migrated_wall_ids = [
                 item["id"] for item in migrated_project["geometry"]
