@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import os
 import re
 import socket
@@ -239,9 +241,27 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     assert len(project_payload["geometry"]) == 1
                     assert project_payload["review"]["calibration"]["known_distance_mm"] == 4200
 
+                    page.evaluate("""() => {
+                        const input = document.querySelector("#projectInput");
+                        input.addEventListener("change", async () => {
+                            const file = input.files?.[0];
+                            if (!file) return;
+                            const bytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+                            window.__planlineProjectFileDiagnostic = {
+                                name: file.name,
+                                size: file.size,
+                                prefixHex: Array.from(bytes).map(value => value.toString(16).padStart(2, "0")).join(" "),
+                                prefixText: await file.slice(0, 64).text()
+                            };
+                        }, { once: true });
+                    }""")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text() + "; file diagnostic=" + json.dumps(page.evaluate("() => window.__planlineProjectFileDiagnostic || null"))
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
                     expect(page.locator("#calibrationState")).to_have_text("Applied")
@@ -267,7 +287,11 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     expect(page.locator("#notice")).to_contain_text("Unsupported Planline project file")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text() + "; file diagnostic=" + json.dumps(page.evaluate("() => window.__planlineProjectFileDiagnostic || null"))
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
                     expect(page.locator("#calibrationState")).to_have_text("Applied")
@@ -286,7 +310,11 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     expect(page.locator("#notice")).to_contain_text("Select Open project")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text() + "; file diagnostic=" + json.dumps(page.evaluate("() => window.__planlineProjectFileDiagnostic || null"))
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
 
