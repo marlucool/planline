@@ -2106,8 +2106,8 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             # The original endpoint would shorten the surviving wall below
             # the 3-pixel minimum, so deletion must preserve the joined point.
             short_restore_project = json.loads(json.dumps(project_payload))
-            short_restore_project["rooms"] = []
-            short_restore_project["room_next_id"] = 1
+            # Keep the independently drawn room so this later check genuinely
+            # exercises clearing room geometry as well as walls and openings.
             # The opposite endpoint is also part of a joined bottom junction.
             # Mark that separate candidate pending before moving the endpoint,
             # so the fixture remains a valid saved project while testing the
@@ -2159,6 +2159,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
 
             # Verified dimensions remain exportable even after all editable
             # wall, room and opening geometry has been cleared.
+            assert page.locator("#roomCount").inner_text() == "1 room"
             page.locator("#openingCandidateList button").first.click()
             page.locator("#clearWalls").click()
             page.locator("#clearRooms").click()
