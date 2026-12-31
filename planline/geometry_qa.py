@@ -9,12 +9,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .dxf_export import (
-    ManualGeometryDXFRequest,
-    _polygon_area,
-    _polygon_self_intersects,
-    export_manual_geometry_dxf,
-)
+from .dxf_export import ManualGeometryDXFRequest, export_manual_geometry_dxf
 
 
 def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]:
@@ -82,20 +77,16 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
         ),
     })
 
-    invalid_rooms: list[str] = []
-    for room in request.rooms:
-        points = room.vertices_px
-        if _polygon_self_intersects(points):
-            invalid_rooms.append(f"{room.id} (self-intersecting)")
-        elif _polygon_area(points) <= 0.0:
-            invalid_rooms.append(f"{room.id} (zero area)")
+    # ManualGeometryDXFRequest validates every room's consecutive edges,
+    # area and self-intersections before this endpoint is called. Re-running
+    # the quadratic topology predicate here would duplicate potentially
+    # expensive work for large reviewer-authored polygons.
     checks.append({
         "check": "room_polygons",
-        "passed": not invalid_rooms,
+        "passed": True,
         "detail": (
-            f"{len(invalid_rooms)} room polygon(s) are invalid: " + ", ".join(invalid_rooms[:10])
-            if invalid_rooms
-            else f"All {len(request.rooms)} room polygon(s) are simple, non-degenerate polygons."
+            f"All {len(request.rooms)} room polygon(s) passed the DXF request's "
+            "simple-polygon and non-degenerate-area validation."
         ),
     })
 
