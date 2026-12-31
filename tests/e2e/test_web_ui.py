@@ -994,8 +994,10 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "buffer": json.dumps(const_legacy_project).encode("utf-8"),
             })
             page.wait_for_function(
+                "() => document.querySelector('#projectInput')?.files.length === 0 && " +
                 "document.querySelector('#notice b')?.textContent === 'Project opened'"
             )
+            assert page.locator("#saveProject").is_enabled()
             page.locator("#fitView").click()
             page.locator("#drawWallTool").click()
             page.locator("#previewImage").click(position={"x": 20, "y": 270})
@@ -1006,6 +1008,7 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             page.locator("#previewImage").click(position={"x": 210, "y": 150})
             page.locator("#previewImage").click(position={"x": 150, "y": 150})
             page.locator("#finishRoom").click()
+            assert page.locator("#saveProject").is_enabled()
             with page.expect_download() as migrated_download_info:
                 page.locator("#saveProject").click()
             migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
