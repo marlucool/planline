@@ -966,6 +966,19 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             )
 
 
+            # Return to the desktop canvas before exercising real pointer
+            # clicks. The preceding mobile viewport intentionally tests the
+            # responsive scroll container, whose outer page can cover the
+            # source image when the viewport is still narrow.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.locator("#fitView").click()
+            page.wait_for_function(
+                "() => { const image = document.querySelector('#previewImage'); " +
+                "const bounds = image.getBoundingClientRect(); " +
+                "return bounds.width > 0 && bounds.height > 0 && " +
+                "document.elementFromPoint(bounds.left + 20, bounds.top + 270) === image; }"
+            )
+
             # Old or edited v1 projects can contain higher manual IDs than
             # their saved counters (or omit the counters entirely). Creating
             # new geometry must never reuse an existing wall or room ID.
