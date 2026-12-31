@@ -1778,10 +1778,6 @@ function selectManualGeometry(point) {
 }
 
 function handleDrawingClick(event) {
-  if (state.geometry.suppressNextClick) {
-    state.geometry.suppressNextClick = false;
-    return;
-  }
   const suppressedPoint = state.geometry.suppressClickPoint;
   if (suppressedPoint && performance.now() <= state.geometry.suppressClickUntil &&
       Math.hypot(event.clientX - suppressedPoint.x, event.clientY - suppressedPoint.y) <= 4) {
@@ -2413,8 +2409,13 @@ function endWallEndpointDrag(event) {
     }
   }
   state.geometry.drag = null;
-  state.geometry.suppressNextClick = true;
-  window.setTimeout(() => { state.geometry.suppressNextClick = false; }, 250);
+  // Suppress only the synthetic click at the pointer-up location. A drag that
+  // does not produce a click must not consume the user's next intentional click.
+  state.geometry.suppressClickPoint = {
+    x: Number.isFinite(event.clientX) ? event.clientX : 0,
+    y: Number.isFinite(event.clientY) ? event.clientY : 0
+  };
+  state.geometry.suppressClickUntil = performance.now() + 250;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
 }
