@@ -96,6 +96,43 @@ def test_serialise_detections_skips_non_finite_predictions() -> None:
     assert api.serialise_detections(InvalidResult(), (100, 100, 3)) == []
 
 
+
+def test_analyse_offloads_dimension_association_from_event_loop(monkeypatch) -> None:
+    import threading
+
+    event_loop_threads: list[int] = []
+    association_threads: list[int] = []
+    original_run_in_threadpool = api.run_in_threadpool
+
+    def associate(_detections):
+        association_threads.append(threading.get_ident())
+        return []
+
+    async def observed_run_in_threadpool(function, *args, **kwargs):
+        if function is associate:
+            event_loop_threads.append(threading.get_ident())
+        return await original_run_in_threadpool(function, *args, **kwargs)
+
+    monkeypatch.setattr(api, "associate_dimensions", associate)
+    monkeypatch.setattr(api, "run_in_threadpool", observed_run_in_threadpool)
+    monkeypatch.setattr(
+        api,
+        "_detect_regions_serialized",
+        lambda _image, _threshold: ([], {"strategy": "full_page"}),
+    )
+
+    response = TestClient(api.app).post(
+        "/api/analyze",
+        files={"file": ("plan.png", image_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["association_candidates"] == []
+    assert len(event_loop_threads) == 1
+    assert len(association_threads) == 1
+    assert association_threads[0] != event_loop_threads[0]
+
+
 def test_analyse_uses_adjusted_image_for_detection_and_reports_settings(monkeypatch) -> None:
     detector = FakeDetector()
     monkeypatch.setattr(api, "get_detector", lambda: detector)
