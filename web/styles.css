@@ -2315,3 +2315,5 @@ body{overflow-x:clip}
 .geometry-qa-panel li[data-status=passed]{border-left:3px solid var(--green)}
 .geometry-qa-panel li[data-status=review]{border-left:3px solid var(--amber)}
 @media(max-width:520px){.geometry-qa-panel li{grid-template-columns:1fr;gap:3px}}
+
+.geometry-qa-panel li[data-status=info]{border-left:3px solid var(--line)}
