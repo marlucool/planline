@@ -1911,6 +1911,34 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
             assert page.locator("#exportDxf").is_disabled()
 
+            # The first-pass geometry must be a valid portable project before
+            # the user has supplied any dimensions or metric scale.
+            with page.expect_download() as preview_download_info:
+                page.locator("#saveProject").click()
+            preview_project = json.loads(Path(preview_download_info.value.path()).read_text())
+            project_schema = json.loads(
+                (Path(__file__).resolve().parents[2] / "schemas" / "planline-project-v1.schema.json").read_text()
+            )
+            Draft202012Validator(project_schema, format_checker=FormatChecker()).validate(preview_project)
+            assert preview_project["reconstruction"]["status"] == "preview"
+            assert preview_project["reconstruction"]["scale"] is None
+            assert preview_project["reconstruction"]["measurements"] == []
+            assert len(preview_project["geometry"]) == 8
+            assert all(item["created_by_auto_preview"] is True for item in preview_project["geometry"])
+
+            # Reopen the unscaled project and confirm the preview survives.
+            page.locator("#projectInput").set_input_files({
+                "name": "survey-preview.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(preview_project).encode("utf-8")
+            })
+            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            assert page.locator("#reconstructionStatus").inner_text().startswith(
+                "Restored 8 automatic pixel-space wall-preview edges"
+            )
+            assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
+            assert page.locator("#exportDxf").is_disabled()
+
             rows=page.locator(".dimension-text-item")
             page.locator("#drawingDimensionUnit").select_option("mm")
             for index,value in enumerate(("4000","3000")):
