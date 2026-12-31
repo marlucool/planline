@@ -2067,17 +2067,41 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert no_op_drag["signature"] == "sentinel-solved-signature"
             assert no_op_drag["undo"] == {"sentinel": True}
 
-            # Suppress the synthetic click at the pointer-up location, but
-            # do not swallow a later intentional click elsewhere.
-            page.evaluate("""() => {
+            # A native click follows pointer-up in the same event sequence.
+            # Exercise the two handlers in one browser task so test-runner
+            # scheduling cannot expire the production suppression window.
+            click_suppression = page.evaluate("""() => {
                 const bounds = document.querySelector("#previewImage").getBoundingClientRect();
+                const segment = state.geometry.segments.find(
+                    (item) => item.id === "reconstructed-wall-0002"
+                );
                 state.geometry.mode = "select";
                 state.geometry.selectedId = null;
-                state.geometry.suppressClickPoint = { x: bounds.left + 60, y: bounds.top + 150 };
-                state.geometry.suppressClickUntil = performance.now() + 250;
+                state.geometry.drag = {
+                    pointerId: 9877,
+                    segmentId: segment.id,
+                    endpoint: "start_px",
+                    originalPoint: { ...segment.start_px }
+                };
+                const pointerUp = {
+                    pointerId: 9877,
+                    clientX: bounds.left + 60,
+                    clientY: bounds.top + 50
+                };
+                endWallEndpointDrag(pointerUp);
+                handleDrawingClick(pointerUp);
+                const afterSuppressedClick = state.geometry.selectedId;
+                handleDrawingClick({
+                    clientX: bounds.left + 220,
+                    clientY: bounds.top + 150
+                });
+                return {
+                    afterSuppressedClick,
+                    afterIntentionalClick: state.geometry.selectedId
+                };
             }""")
-            page.locator("#previewImage").click(position={"x": 60, "y": 150})
-            assert page.evaluate("state.geometry.selectedId") is None
+            assert click_suppression["afterSuppressedClick"] is None
+            assert click_suppression["afterIntentionalClick"] == "reconstructed-wall-0003"
 
             # The original endpoint would shorten the surviving wall below
             # the 3-pixel minimum, so deletion must preserve the joined point.
