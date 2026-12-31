@@ -2164,10 +2164,11 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             )
             assert page.locator("#geometryQaHeading").inner_text() == "Draft export checks passed"
             assert "0 checks need review" in page.locator("#geometryQaSummary").inner_text()
-            assert "1 informational caveat" in page.locator("#geometryQaSummary").inner_text()
+            assert "2 informational caveats" in page.locator("#geometryQaSummary").inner_text()
             assert "not certified" in page.locator("#geometryQaChecks").inner_text().lower()
-            assert page.locator("#geometryQaChecks li").count() == 5
-            assert page.locator('#geometryQaChecks li[data-status="info"]').count() == 1
+            assert "wall connectivity" in page.locator("#geometryQaChecks").inner_text().lower()
+            assert page.locator("#geometryQaChecks li").count() == 6
+            assert page.locator('#geometryQaChecks li[data-status="info"]').count() == 2
             assert [item["id"] for item in requests["geometry_qa"]["segments"]] == [
                 item["id"] for item in project_payload["geometry"]
             ]
