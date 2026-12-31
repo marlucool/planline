@@ -87,6 +87,19 @@ def test_asset_url_is_limited_to_this_repository_release_downloads() -> None:
     )
 
 
+@pytest.mark.parametrize("asset_name", [updater.INSTALLER_NAME, updater.CHECKSUMS_NAME])
+def test_release_summary_rejects_malformed_asset_urls_without_crashing(asset_name: str) -> None:
+    data = release()
+    asset = next(item for item in data["assets"] if item["name"] == asset_name)
+    asset["browser_download_url"] = "https://["
+
+    result = updater._release_summary(data, "0.1.4")
+
+    assert result["update_available"] is True
+    assert result["install_available"] is False
+    assert "installer or checksum manifest is missing" in result["message"]
+
+
 def test_update_script_waits_for_app_and_uses_escaped_paths(tmp_path: Path) -> None:
     script = updater._build_update_script(
         tmp_path / "Planline-Setup.exe",
