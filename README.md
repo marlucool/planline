@@ -2,7 +2,7 @@
 
 Planline is a local-first project for turning scanned or hand-drawn 2D floor plans into **editable, dimensionally constrained CAD geometry**.
 
-> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/planline/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled. The repository owner must enable **Settings → Pages → Build and deployment → GitHub Actions** once before the site can publish.
+> **Desktop UI preview:** [Open the current Planline workspace](https://marlucool.github.io/planline/). This multi-page static preview includes the dashboard, drawing workspace, OCR Studio, settings and the documentation library. It uses illustrative sample data; OCR, model inference, uploads and backend operations are disabled.
 >
 > **Pull request previews:** apply the `preview` label to publish a permanent static preview for that PR at [`/pr-preview/<number>/`](https://marlucool.github.io/planline/pr-preview/). The preview is rebuilt when the PR changes and whenever the main Pages site is redeployed. Removing the label or closing the PR removes its preview on the next deployment. Previews are static and backend-dependent operations remain disabled.
 
