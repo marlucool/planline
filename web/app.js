@@ -4001,17 +4001,34 @@ async function restoreProjectReview(review, isCurrentProject = () => true) {
 
 
 function isValidReconstructionState(reconstruction, segments, analysisResult) {
-  const generated = (Array.isArray(segments) ? segments : [])
-    .filter((segment) => segment?.created_by_reconstruction === true);
-  if (!generated.length) return reconstruction == null;
-  if (!reconstruction || reconstruction.status !== "draft" ||
-      !Number.isFinite(reconstruction.scale?.pixels_per_mm_x) ||
-      reconstruction.scale.pixels_per_mm_x <= 0 ||
-      !Number.isFinite(reconstruction.scale?.pixels_per_mm_y) ||
-      reconstruction.scale.pixels_per_mm_y <= 0 ||
-      !Array.isArray(reconstruction.measurements) ||
-      reconstruction.measurements.length < 2 ||
-      !Array.isArray(reconstruction.segments)) return false;
+  const allSegments = Array.isArray(segments) ? segments : [];
+  const generated = allSegments.filter((segment) => segment?.created_by_reconstruction === true);
+  const automaticPreview = allSegments.filter((segment) => segment?.created_by_auto_preview === true);
+  const isAutomaticPreview = reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview";
+
+  if (!reconstruction) return generated.length === 0 && automaticPreview.length === 0;
+  if (isAutomaticPreview) {
+    if (generated.length > 0 || reconstruction.status !== "preview" ||
+        reconstruction.scale !== null ||
+        !Array.isArray(reconstruction.measurements) || reconstruction.measurements.length !== 0 ||
+        !Array.isArray(reconstruction.skipped_dimensions) ||
+        !Array.isArray(reconstruction.skipped_walls) ||
+        !Array.isArray(reconstruction.warnings) || !Array.isArray(reconstruction.segments)) return false;
+    if (reconstruction.segments.length !== automaticPreview.length) return false;
+  } else {
+    if (automaticPreview.length > 0 || !generated.length || reconstruction.status !== "draft" ||
+        !Number.isFinite(reconstruction.scale?.pixels_per_mm_x) ||
+        reconstruction.scale.pixels_per_mm_x <= 0 ||
+        !Number.isFinite(reconstruction.scale?.pixels_per_mm_y) ||
+        reconstruction.scale.pixels_per_mm_y <= 0 ||
+        !Array.isArray(reconstruction.measurements) ||
+        reconstruction.measurements.length < 2 ||
+        !Array.isArray(reconstruction.segments)) return false;
+  }
+  const expectedGenerated = isAutomaticPreview ? automaticPreview : generated;
+  const sourceSegmentIds = new Set(expectedGenerated.map((segment) => segment.id));
+  if (!reconstruction.segments.every((segment) => sourceSegmentIds.has(segment.id)) ||
+      new Set(reconstruction.segments.map((segment) => segment.id)).size !== reconstruction.segments.length) return false;
   const wallIds = new Set((analysisResult?.detections || [])
     .filter((item) => item.class_name === "wall")
     .map((item) => item.id));
@@ -4065,7 +4082,7 @@ function isValidReconstructionState(reconstruction, segments, analysisResult) {
     if (!validReferences) return false;
     if (candidate.review_status === "joined") {
       return candidate.endpoints.every((reference) => {
-        const segment = generated.find((item) => item.id === reference.segment_id);
+        const segment = expectedGenerated.find((item) => item.id === reference.segment_id);
         const point = segment?.[reference.endpoint];
         return point && Math.hypot(
           point.x - candidate.point_px.x,
@@ -4075,9 +4092,14 @@ function isValidReconstructionState(reconstruction, segments, analysisResult) {
     }
     return true;
   });
-  return validMeasurements && validJunctions && validOpeningCandidates && generated.every((segment) =>
-    wallIds.has(segment.source_detection_id) && draftIds.has(segment.id)
+  const validSourceSegments = expectedGenerated.every((segment) =>
+    wallIds.has(segment.source_detection_id) &&
+    draftIds.has(segment.id) &&
+    Number.isFinite(segment.detector_confidence) &&
+    segment.detector_confidence >= 0 && segment.detector_confidence <= 1 &&
+    ["horizontal", "vertical"].includes(segment.wall_orientation)
   );
+  return validMeasurements && validJunctions && validOpeningCandidates && validSourceSegments;
 }
 
 function isValidProjectGeometry(project) {
@@ -4105,13 +4127,18 @@ function isValidProjectGeometry(project) {
     point.y <= project.analysis_result.image.height;
   const validSegments = segments.every((segment) => {
     const manual = segment?.created_by_user === true && hasSafeNumericSuffix(segment.id, "manual-wall");
-    const reconstructed = segment?.created_by_reconstruction === true &&
-      /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") &&
-      typeof segment.source_detection_id === "string" &&
+    const hasDetectionProvenance = typeof segment?.source_detection_id === "string" &&
+      /^det-[0-9]{3,}$/.test(segment.source_detection_id) &&
       Number.isFinite(segment.detector_confidence) &&
       segment.detector_confidence >= 0 && segment.detector_confidence <= 1 &&
-      ["horizontal", "vertical"].includes(segment.wall_orientation);
-    if (!segment || typeof segment.id !== "string" || (!manual && !reconstructed) ||
+      ["horizontal", "vertical"].includes(segment.wall_orientation) &&
+      [1, 2].includes(segment.wall_face_index);
+    const reconstructed = segment?.created_by_reconstruction === true &&
+      /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") && hasDetectionProvenance;
+    const automaticPreview = segment?.created_by_auto_preview === true &&
+      /^auto-preview-wall-[0-9]{4,}$/.test(segment.id || "") && hasDetectionProvenance;
+    if (!segment || typeof segment.id !== "string" ||
+        (!manual && !reconstructed && !automaticPreview) ||
         ids.has(segment.id) || segment.type !== "wall_segment" ||
         !Number.isInteger(segment.source_page_index) || segment.source_page_index !== pageIndex) return false;
     ids.add(segment.id);
@@ -4207,10 +4234,13 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     state.reconstruction = project.reconstruction && typeof project.reconstruction === "object"
       ? project.reconstruction : null;
     syncReconstructionSegmentCopies();
-    $("#reconstructionStatus").textContent = state.reconstruction
+    $("#reconstructionStatus").textContent = state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
       ? "Restored " + (state.reconstruction.segments?.length || 0) +
-        " generated wall-face edges. Inspect them before exporting."
-      : "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
+        " automatic pixel-space wall-preview edges. Verify dimensions before calibrated CAD export."
+      : state.reconstruction
+        ? "Restored " + (state.reconstruction.segments?.length || 0) +
+          " generated wall-face edges. Inspect them before exporting."
+        : "Analyse a drawing to create an initial wall preview, then verify dimensions and confirm their wall pairs.";
     $("#reconstructionStatus").dataset.state = state.reconstruction ? "warning" : "";
     state.geometry.nextId = nextProjectIdCounter(
       project.geometry_next_id, state.geometry.segments, "manual-wall"
