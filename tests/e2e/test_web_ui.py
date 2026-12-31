@@ -1004,6 +1004,32 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "invalid project review metadata",
             )
 
+            # The OCR runtime deliberately emits confidence=null when
+            # a recogniser returns text without a usable score. That is valid
+            # legacy review data, not malformed project metadata.
+            nullable_confidence_project = json.loads(json.dumps(project_payload))
+            review_row = nullable_confidence_project["review"]["manual_dimension_text_review"][0]
+            review_row["ocr_suggestion"] = {
+                "detection_id": review_row["detection_id"],
+                "text": "2685 mm",
+                "confidence": None,
+            }
+            page.locator("#projectInput").set_input_files({
+                "name": "nullable-ocr-confidence.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(nullable_confidence_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "() => ['Project opened', 'Could not open project'].includes(" +
+                "document.querySelector('#notice b')?.textContent)"
+            )
+            assert page.locator("#notice b").inner_text() == "Project opened", (
+                "Valid OCR review with unavailable confidence was rejected: " +
+                page.locator("#notice span").inner_text()
+            )
+            assert page.locator("#fileName").inner_text() == "plan.png"
+            assert page.locator("#saveProject").is_enabled()
+
             malformed_ocr_suggestion = json.loads(json.dumps(project_payload))
             review_entry = malformed_ocr_suggestion["review"]["manual_dimension_text_review"][0]
             review_entry["ocr_suggestion"] = {
