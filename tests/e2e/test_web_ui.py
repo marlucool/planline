@@ -1012,6 +1012,8 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             save_preflight = page.evaluate("""() => ({
                 source_name: state.file?.name || null,
                 has_result: Boolean(state.result),
+                source_bytes_reusable: state.projectSourceFileRef === state.file &&
+                    typeof state.projectSourceBase64 === "string",
                 stale_dimension_ids: [...state.staleDimensionIds],
                 review_ready: Boolean(buildReviewObject()),
                 manual_wall_ids: state.geometry.segments
@@ -1022,6 +1024,7 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             })""")
             assert save_preflight["source_name"] == "plan.png", json.dumps(save_preflight)
             assert save_preflight["has_result"], json.dumps(save_preflight)
+            assert save_preflight["source_bytes_reusable"], json.dumps(save_preflight)
             assert save_preflight["stale_dimension_ids"] == [], json.dumps(save_preflight)
             assert save_preflight["review_ready"], json.dumps(save_preflight)
             assert len(save_preflight["manual_wall_ids"]) == 2, json.dumps(save_preflight)
