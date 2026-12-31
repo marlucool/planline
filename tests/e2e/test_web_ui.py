@@ -965,6 +965,69 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "document.documentElement.scrollWidth <= window.innerWidth"
             )
 
+
+            # Old or edited v1 projects can contain higher manual IDs than
+            # their saved counters (or omit the counters entirely). Creating
+            # new geometry must never reuse an existing wall or room ID.
+            const_legacy_project = json.loads(json.dumps(project_payload))
+            const_legacy_project["geometry"][0]["id"] = "manual-wall-009"
+            const_legacy_project["rooms"][0]["id"] = "manual-room-007"
+            const_legacy_project["geometry_next_id"] = 1
+            const_legacy_project["room_next_id"] = 1
+            const_legacy_project["opening_next_id"] = 1
+            page.locator("#projectInput").set_input_files({
+                "name": "stale-project-counters.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(const_legacy_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "document.querySelector('#notice b')?.textContent === 'Project opened'"
+            )
+            page.locator("#fitView").click()
+            page.locator("#drawWallTool").click()
+            page.locator("#previewImage").click(position={"x": 20, "y": 270})
+            page.locator("#previewImage").click(position={"x": 80, "y": 270})
+            page.locator("#drawRoomTool").click()
+            page.locator("#previewImage").click(position={"x": 150, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 150})
+            page.locator("#previewImage").click(position={"x": 150, "y": 150})
+            page.locator("#finishRoom").click()
+            with page.expect_download() as migrated_download_info:
+                page.locator("#saveProject").click()
+            migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
+            migrated_wall_ids = [
+                item["id"] for item in migrated_project["geometry"]
+                if item.get("created_by_user") is True
+            ]
+            migrated_room_ids = [item["id"] for item in migrated_project["rooms"]]
+            assert "manual-wall-009" in migrated_wall_ids
+            assert "manual-wall-010" in migrated_wall_ids
+            assert len(migrated_wall_ids) == len(set(migrated_wall_ids))
+            assert "manual-room-007" in migrated_room_ids
+            assert "manual-room-008" in migrated_room_ids
+            assert len(migrated_room_ids) == len(set(migrated_room_ids))
+
+            # The shared allocator must also handle opening markers and refuse
+            # unsafe suffixes without wrapping or reusing an existing ID.
+            allocation_results = page.evaluate("""() => {
+                const max = Number.MAX_SAFE_INTEGER;
+                return ["manual-wall", "manual-room", "manual-opening"].map((prefix) => {
+                    const existing = [{ id: prefix + "-" + String(max) }];
+                    const next = nextProjectIdCounter(1, existing, prefix);
+                    return {
+                        prefix,
+                        next,
+                        allocation: allocateProjectId(prefix, existing, next)
+                    };
+                });
+            }""")
+            assert [item["prefix"] for item in allocation_results] == [
+                "manual-wall", "manual-room", "manual-opening"
+            ]
+            assert all(item["next"] == 9007199254740991 for item in allocation_results)
+            assert all(item["allocation"] is None for item in allocation_results)
+
             # Duplicate saved review records must not overwrite the first
             # record mapped to a drawing row.
             duplicate_project = json.loads(json.dumps(project_payload))
