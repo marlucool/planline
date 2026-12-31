@@ -934,6 +934,23 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator(".use-dimension-scale").is_enabled()
             assert page.locator("#calibrationState").inner_text() == "Applied"
             assert page.locator("#fileName").inner_text() == "plan.png"
+
+            # Invalid nested review data must be rejected during preflight,
+            # before setFile clears the already-open and saveable workspace.
+            malformed_review_project = json.loads(json.dumps(project_payload))
+            malformed_review_project["review"]["calibration"]["points_px"] = {"x": 70, "y": 45}
+            page.locator("#projectInput").set_input_files({
+                "name": "malformed-review.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(malformed_review_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "document.querySelector('#notice b')?.textContent === 'Could not open project'"
+            )
+            assert "invalid project review metadata" in page.locator("#notice span").inner_text()
+            assert page.locator("#fileName").inner_text() == "plan.png"
+            assert page.locator("#geometryCount").inner_text() == "1 manual wall"
+            assert page.locator("#saveProject").is_enabled()
             assert page.locator("#brightnessControl").input_value() == "20"
             assert page.locator("#contrastControl").input_value() == "1.25"
             assert page.locator("#geometryCount").inner_text() == "1 manual wall"
