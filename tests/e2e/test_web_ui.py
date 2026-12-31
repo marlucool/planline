@@ -991,6 +991,24 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                 "remote-preview.planline",
                 "invalid project analysis data",
             )
+
+            # Declared source size and base64 payload length must agree before
+            # atob allocates the decoded source buffer.
+            oversized_embedded_source = json.loads(json.dumps(project_payload))
+            oversized_embedded_source["source"]["data_base64"] += "AAAA"
+            assert_bad_analysis_is_rejected(
+                oversized_embedded_source,
+                "oversized-source-payload.planline",
+                "invalid embedded source drawing metadata",
+            )
+
+            unsafe_source_name = json.loads(json.dumps(project_payload))
+            unsafe_source_name["source"]["filename"] = "../plan.png"
+            assert_bad_analysis_is_rejected(
+                unsafe_source_name,
+                "unsafe-source-name.planline",
+                "invalid embedded source drawing metadata",
+            )
             assert page.locator("#brightnessControl").input_value() == "20"
             assert page.locator("#contrastControl").input_value() == "1.25"
             assert page.locator("#geometryCount").inner_text() == "1 manual wall"
