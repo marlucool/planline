@@ -4002,8 +4002,9 @@ function isValidProjectGeometry(project) {
 }
 
 function isSafeProjectImageDataUrl(value, maximumLength) {
-  return typeof value === "string" && value.length <= maximumLength &&
-    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+  if (typeof value !== "string" || value.length > maximumLength) return false;
+  const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  return Boolean(match && match[1].length % 4 === 0);
 }
 
 function isValidProjectAnalysisResult(result) {
@@ -4035,7 +4036,8 @@ function isValidProjectAnalysisResult(result) {
         typeof detection.class_name !== "string" || !detection.class_name ||
         detection.class_name.length > 100 ||
         !Number.isFinite(detection.confidence) || detection.confidence < 0 ||
-        detection.confidence > 1 || !validBox(detection.bbox) || !inBounds(detection.centre)) {
+        detection.confidence > 1 || !validBox(detection.bbox) ||
+        (detection.centre !== undefined && !inBounds(detection.centre))) {
       return false;
     }
     detectionsById.set(detection.id, detection);
@@ -4054,26 +4056,27 @@ function isValidProjectAnalysisResult(result) {
         !validBox(region.bbox)) return false;
     regionIds.add(region.id);
 
-    if (region.crop_data_url !== undefined &&
+    if (region.crop_data_url !== undefined && region.crop_data_url !== null &&
         !isSafeProjectImageDataUrl(region.crop_data_url, 2_000_000)) return false;
-    if (region.crop_bbox !== undefined && !validBox(region.crop_bbox)) return false;
-    if ((region.crop_data_url === undefined) !== (region.crop_bbox === undefined)) return false;
+    if (region.crop_bbox !== undefined && region.crop_bbox !== null &&
+        !validBox(region.crop_bbox)) return false;
 
     const association = region.association;
     if (association === undefined || association === null) continue;
     if (typeof association !== "object" || Array.isArray(association)) return false;
-    if (association.candidate_lines !== undefined &&
+    if (association.candidate_lines !== undefined && association.candidate_lines !== null &&
         (!Array.isArray(association.candidate_lines) || association.candidate_lines.length > 1000)) {
       return false;
     }
     for (const candidate of association.candidate_lines || []) {
       totalCandidates += 1;
+      const wallSpans = candidate?.wall_spans || [];
       if (totalCandidates > 10_000 || !candidate || typeof candidate !== "object" ||
           Array.isArray(candidate) || typeof candidate.dimension_line_id !== "string" ||
           detectionsById.get(candidate.dimension_line_id)?.class_name !== "dimension_line" ||
           !["horizontal", "vertical"].includes(candidate.orientation) ||
-          !Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000) return false;
-      for (const span of candidate.wall_spans) {
+          !Array.isArray(wallSpans) || wallSpans.length > 1000) return false;
+      for (const span of wallSpans) {
         totalSpans += 1;
         if (totalSpans > 20_000 || !span || typeof span !== "object" || Array.isArray(span) ||
             !Array.isArray(span.wall_ids) || span.wall_ids.length !== 2 ||
@@ -4189,16 +4192,16 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       Array.isArray(project.analysis_result.detections) &&
       project.analysis_result.preview_data_url
     );
+    const analysisResultValid = hasAnalysisEnvelope &&
+      isValidProjectAnalysisResult(project.analysis_result);
     if (!hasAnalysisEnvelope) {
       validationFailures.push("missing analysis image, detections or preview");
-    } else if (!isValidProjectAnalysisResult(project.analysis_result)) {
+    } else if (!analysisResultValid) {
       validationFailures.push("invalid project analysis data");
     }
     if (!isValidProjectReview(project.review, project.analysis_result?.image)) {
       validationFailures.push("invalid project review metadata");
     }
-    const analysisResultValid = hasAnalysisEnvelope &&
-      isValidProjectAnalysisResult(project.analysis_result);
     if (analysisResultValid && !isValidProjectGeometry(project)) {
       validationFailures.push("invalid editable geometry");
     }
