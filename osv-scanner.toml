@@ -1,0 +1,4 @@
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-01-31
+reason = "Temporary, advisory-specific exception: Planline does not call PIL.ImageMath; tests/test_dependency_security_policy.py enforces this boundary. Reassess by 2027-01-31; do not treat Pillow as patched."
