@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import ast
+from datetime import date
 from pathlib import Path
+import tomllib
 
 
 def test_application_does_not_import_or_reference_pil_imagemath() -> None:
@@ -47,3 +49,17 @@ def test_application_does_not_import_or_reference_pil_imagemath() -> None:
         "does not use PIL.ImageMath. Remove the exception or upgrade Pillow "
         "before introducing it:\n" + "\n".join(violations)
     )
+
+
+
+def test_osv_pillow_exception_is_single_advisory_and_expires() -> None:
+    """Keep the OSV exception exact, reviewable and time-limited."""
+    root = Path(__file__).resolve().parents[1]
+    config = tomllib.loads((root / "osv-scanner.toml").read_text(encoding="utf-8"))
+    ignored = config.get("IgnoredVulns", [])
+
+    assert len(ignored) == 1
+    assert ignored[0]["id"] == "GHSA-rr9w-vmjp-9cg9"
+    assert ignored[0]["effectiveUntil"] == date(2027, 1, 31)
+    assert "ImageMath" in ignored[0]["reason"]
+    assert config.get("PackageOverrides", []) == []
