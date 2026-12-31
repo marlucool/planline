@@ -161,7 +161,7 @@ def test_geometry_qa_endpoint_blocks_metric_readiness_without_calibration() -> N
     assert checks["exporter_validation"]["passed"] is True
     assert checks["calibration"]["passed"] is False
     assert report["failed_checks"] == 1
-    assert report["advisory_count"] == 1
+    assert report["advisory_count"] == 2
 
 
 def test_dxf_contains_wall_lines_and_closed_room_polylines_in_mm() -> None:
