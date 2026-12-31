@@ -1133,6 +1133,91 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator("#calibrationState").inner_text() == "Not set"
             assert page.locator(".constraint-id").count() == 1
             assert page.locator(".constraint-id").first.input_value() == "missing-span"
+
+            # Restored project counters can be stale or lower than existing
+            # IDs. Every geometry-creation path must scan existing IDs rather
+            # than reusing a wall, room or opening identifier.
+            id_safety = page.evaluate("""() => {
+                state.geometry.segments = [
+                    { id: "manual-wall-009", type: "wall_segment",
+                      start_px: { x: 20, y: 20 }, end_px: { x: 70, y: 20 },
+                      created_by_user: true },
+                    { id: "manual-wall-010", type: "wall_segment",
+                      start_px: { x: 20, y: 40 }, end_px: { x: 70, y: 40 },
+                      created_by_user: true }
+                ];
+                state.geometry.nextId = 1;
+                state.geometry.pendingPoint = { x: 110, y: 110 };
+                addManualWallPoint({ x: 150, y: 110 });
+                const wallId = state.geometry.selectedId;
+
+                state.geometry.rooms = [
+                    { id: "manual-room-007", type: "room_polygon",
+                      vertices_px: [{ x: 20, y: 60 }, { x: 40, y: 60 }, { x: 40, y: 80 }] },
+                    { id: "manual-room-008", type: "room_polygon",
+                      vertices_px: [{ x: 50, y: 60 }, { x: 70, y: 60 }, { x: 70, y: 80 }] }
+                ];
+                state.geometry.nextRoomId = 1;
+                state.geometry.pendingRoom = [
+                    { x: 110, y: 150 }, { x: 150, y: 150 }, { x: 150, y: 190 }
+                ];
+                finishManualRoom();
+                const roomId = state.geometry.selectedRoomId;
+
+                state.geometry.openings = [
+                    { id: "manual-opening-009", type: "opening_marker",
+                      opening_type: "door", start_px: { x: 20, y: 100 },
+                      end_px: { x: 40, y: 100 } },
+                    { id: "manual-opening-010", type: "opening_marker",
+                      opening_type: "window", start_px: { x: 50, y: 100 },
+                      end_px: { x: 70, y: 100 } }
+                ];
+                state.geometry.nextOpeningId = 1;
+                state.reconstruction = {
+                    segments: [],
+                    junction_candidates: [],
+                    opening_candidates: [{
+                        id: "allocator-test-opening",
+                        wall_ids: ["det-001", "det-002"],
+                        axis: "x",
+                        start_px: { x: 110, y: 220 },
+                        end_px: { x: 150, y: 220 },
+                        width_mm: 900
+                    }]
+                };
+                addOpeningCandidate("allocator-test-opening", "door");
+                const openingId = state.geometry.openings.find(
+                    item => item.candidate_id === "allocator-test-opening"
+                )?.id;
+
+                const maximum = Number.MAX_SAFE_INTEGER;
+                state.geometry.segments = [{
+                    id: "manual-wall-" + String(maximum),
+                    type: "wall_segment",
+                    start_px: { x: 20, y: 240 },
+                    end_px: { x: 70, y: 240 },
+                    created_by_user: true
+                }];
+                state.geometry.nextId = 1;
+                state.geometry.pendingPoint = { x: 110, y: 240 };
+                const beforeExhaustion = state.geometry.segments.length;
+                addManualWallPoint({ x: 150, y: 240 });
+
+                return {
+                    wallId,
+                    roomId,
+                    openingId,
+                    exhaustedWithoutAdding: state.geometry.segments.length === beforeExhaustion,
+                    counterStayedSafe: state.geometry.nextId === maximum,
+                    exhaustionNotice: document.querySelector("#notice b")?.textContent
+                };
+            }""")
+            assert id_safety["wallId"] == "manual-wall-011", json.dumps(id_safety)
+            assert id_safety["roomId"] == "manual-room-009", json.dumps(id_safety)
+            assert id_safety["openingId"] == "manual-opening-011", json.dumps(id_safety)
+            assert id_safety["exhaustedWithoutAdding"], json.dumps(id_safety)
+            assert id_safety["counterStayedSafe"], json.dumps(id_safety)
+            assert id_safety["exhaustionNotice"] == "Geometry ID limit reached", json.dumps(id_safety)
             browser.close()
     finally:
         server.shutdown()
