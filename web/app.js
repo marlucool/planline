@@ -2442,6 +2442,16 @@ function renderResults(payload) {
   $("#contrastControl").value = String(payload.preprocessing?.contrast ?? 1);
   $("#brightnessValue").textContent = String(payload.preprocessing?.brightness ?? 0);
   $("#contrastValue").textContent = Number(payload.preprocessing?.contrast ?? 1).toFixed(2) + "×";
+  const deskew = payload.preprocessing?.deskew;
+  $("#deskewControl").checked = deskew?.requested === true;
+  if (!deskew?.requested) {
+    $("#deskewStatus").textContent = "Not requested. The uploaded image was analysed without rotation correction.";
+  } else {
+    const angle = Number.isFinite(deskew.skew_degrees) ? deskew.skew_degrees.toFixed(2) + "°" : "unknown";
+    $("#deskewStatus").textContent = deskew.applied
+      ? "Applied a conservative " + angle + " correction. Corrected-raster coordinates are used for review; check the result before measuring or exporting."
+      : "Estimated " + angle + " skew; no correction applied. " + (deskew.reason || deskew.note || "Review the source scan.");
+  }
   $("#startCalibration").disabled = false;
   renderCalibrationStatus();
   renderGeometryControls();
@@ -3436,6 +3446,9 @@ async function analyse() {
   $("#resultStatus").textContent = "ANALYSING";
   $("#detectionCount").textContent = "Analysis in progress";
   showNotice("Analysing drawing", "Candidate detections will appear here.");
+  $("#deskewStatus").textContent = $("#deskewControl").checked
+    ? "Estimating skew and applying a correction only when it is within the safe limits…"
+    : "Deskew is off. The uploaded image will be analysed without rotation correction.";
   $("#loader").classList.remove("hidden");
   $("#detectStep").classList.remove("complete");
   try {
@@ -3445,6 +3458,7 @@ async function analyse() {
     form.append("page_index", String(isPdf ? pageNumber - 1 : 0));
     form.append("brightness", $("#brightnessControl").value);
     form.append("contrast", $("#contrastControl").value);
+    form.append("deskew", String($("#deskewControl").checked));
     const response = await fetch("/api/analyze", { method: "POST", body: form, signal: controller.signal });
     const payload = await response.json().catch(() => ({}));
     if (state.controller !== controller) return;
