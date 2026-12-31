@@ -977,7 +977,7 @@ async def analyze_drawing(
     dimension_candidates = [
         item for item in detections if item["class_name"] == "dimension_value"
     ]
-    association_candidates = associate_dimensions(detections)
+    association_candidates = await run_in_threadpool(associate_dimensions, detections)
     association_by_value = {
         item["dimension_value_id"]: item for item in association_candidates
     }
