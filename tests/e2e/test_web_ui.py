@@ -1958,6 +1958,9 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert page.locator(".dimension-text-item").count()==2
             assert requests["automatic_preview"]["source_width"] == 400
             assert len(automatic_preview_payload["segments"]) == 8
+            page.wait_for_function(
+                "document.querySelector('#geometryCount')?.textContent === '8 automatic preview edges'"
+            )
             assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
             assert page.locator("#exportDxf").is_disabled()
 
