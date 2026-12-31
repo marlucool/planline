@@ -3524,12 +3524,30 @@ function exportReviewJson() {
 }
 
 async function encodeFileBase64(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  if (!(file instanceof Blob)) {
+    throw new TypeError("The source drawing is no longer available as a readable file.");
   }
-  return btoa(binary);
+  // FileReader is more compatible with embedded desktop WebViews than
+  // Blob.arrayBuffer(), and preserves the original bytes without text decoding.
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("Could not read the source drawing."));
+    reader.onabort = () => reject(new Error("Reading the source drawing was cancelled."));
+    reader.readAsDataURL(file);
+  });
+  if (typeof dataUrl !== "string") {
+    throw new Error("Could not encode the source drawing for this Planline project.");
+  }
+  const separator = dataUrl.indexOf(",");
+  if (separator < 0 || !dataUrl.slice(0, separator).startsWith("data:")) {
+    throw new Error("The source drawing did not produce a valid base64 data URL.");
+  }
+  const payload = dataUrl.slice(separator + 1);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) {
+    throw new Error("The source drawing produced an invalid base64 payload.");
+  }
+  return payload;
 }
 
 function decodeFileBase64(value) {
