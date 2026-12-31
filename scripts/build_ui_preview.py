@@ -93,7 +93,7 @@ def _application_version() -> str:
         project = project_path.read_text(encoding="utf-8")
     except OSError:
         return "0.0.0"
-    match = re.search(r"<Version>\\s*([^<]+?)\\s*</Version>", project)
+    match = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project)
     return match.group(1).strip() if match else "0.0.0"
 
 
@@ -116,7 +116,7 @@ def _is_public_search_page(relative_path: str) -> bool:
 def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False) -> str:
     """Add canonical, social and crawler metadata to generated static pages only."""
     title_match = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)
-    source_title = re.sub(r"\\s+", " ", title_match.group(1)).strip() if title_match else "Planline"
+    source_title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else "Planline"
     title_value = SEO_TITLES.get(relative_path, source_title)
     title = escape(title_value)
     if title_match:
@@ -124,19 +124,19 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
     description = SEO_DESCRIPTIONS.get(relative_path)
     if description is None:
         description_match = re.search(
-            r'<meta\\s+name="description"\\s+content="([^"]*)"',
+            r'<meta\s+name="description"\s+content="([^"]*)"',
             html,
             re.IGNORECASE,
         )
         description = description_match.group(1) if description_match else f"Planline documentation: {title_value}."
-    description = escape(re.sub(r"\\s+", " ", description).strip(), quote=True)
+    description = escape(re.sub(r"\s+", " ", description).strip(), quote=True)
     canonical = escape(_site_url(relative_path), quote=True)
     robots = (
         '<meta name="robots" content="noindex, nofollow">'
         if noindex or not _is_public_search_page(relative_path)
         else '<meta name="robots" content="index, follow">'
     )
-    metadata = "\\n".join([
+    metadata = "\n".join([
         f'<meta name="description" content="{description}">',
         f'<link rel="canonical" href="{canonical}">',
         robots,
@@ -155,13 +155,13 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
         f'<meta name="twitter:image" content="{SITE_BASE_URL}/docs/input.jpg">',
     ])
     # Source templates remain canonical-neutral for the local desktop app.
-    html = re.sub(r'<meta\\s+name="description"[^>]*>\\s*', "", html, flags=re.IGNORECASE)
-    html = re.sub(r'<link\\s+rel="canonical"[^>]*>\\s*', "", html, flags=re.IGNORECASE)
-    html = re.sub(r'<meta\\s+name="robots"[^>]*>\\s*', "", html, flags=re.IGNORECASE)
-    html = re.sub(r'<meta\\s+property="og:[^"]+"[^>]*>\\s*', "", html, flags=re.IGNORECASE)
-    html = re.sub(r'<meta\\s+name="twitter:[^"]+"[^>]*>\\s*', "", html, flags=re.IGNORECASE)
+    html = re.sub(r'<meta\s+name="description"[^>]*>\s*', "", html, flags=re.IGNORECASE)
+    html = re.sub(r'<link\s+rel="canonical"[^>]*>\s*', "", html, flags=re.IGNORECASE)
+    html = re.sub(r'<meta\s+name="robots"[^>]*>\s*', "", html, flags=re.IGNORECASE)
+    html = re.sub(r'<meta\s+property="og:[^"]+"[^>]*>\s*', "", html, flags=re.IGNORECASE)
+    html = re.sub(r'<meta\s+name="twitter:[^"]+"[^>]*>\s*', "", html, flags=re.IGNORECASE)
     html = re.sub(
-        r'<script\\s+type="application/ld\\+json">.*?</script>\\s*',
+        r'<script\s+type="application/ld\+json">.*?</script>\s*',
         "",
         html,
         flags=re.IGNORECASE | re.DOTALL,
@@ -181,10 +181,10 @@ def add_search_metadata(html: str, relative_path: str, *, noindex: bool = False)
         }
         # Avoid a literal '<' in JSON-LD so metadata cannot terminate its script element.
         structured = json.dumps(structured_data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-        metadata += '\\n<script type="application/ld+json">' + structured + "</script>"
+        metadata += '\n<script type="application/ld+json">' + structured + "</script>"
     if "</head>" not in html:
         raise RuntimeError(f"Generated page {relative_path} has no closing head tag.")
-    return html.replace("</head>", metadata + "\\n</head>", 1)
+    return html.replace("</head>", metadata + "\n</head>", 1)
 
 
 def _write_robots_and_sitemap(output_dir: Path) -> None:
@@ -199,19 +199,19 @@ def _write_robots_and_sitemap(output_dir: Path) -> None:
     for relative in pages:
         urls.append(f"  <url><loc>{escape(_site_url(relative))}</loc></url>")
     sitemap = (
-        '<?xml version="1.0" encoding="UTF-8"?>\\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n'
-        + "\\n".join(urls)
-        + "\\n</urlset>\\n"
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>\n"
     )
     (output_dir / "sitemap.xml").write_text(sitemap, encoding="utf-8")
     # A GitHub Pages project-site robots.txt lives at /planline/robots.txt and
     # cannot replace the account host's /robots.txt. Page-level noindex tags
     # and sitemap exclusion are therefore the controls for PR/archive content.
     (output_dir / "robots.txt").write_text(
-        "User-agent: *\\n"
-        "Allow: /planline/\\n"
-        f"Sitemap: {SITE_BASE_URL}/sitemap.xml\\n",
+        "User-agent: *\n"
+        "Allow: /planline/\n"
+        f"Sitemap: {SITE_BASE_URL}/sitemap.xml\n",
         encoding="utf-8",
     )
 
@@ -454,6 +454,9 @@ def build_preview(output_dir: Path, *, noindex: bool = False) -> Path:
     # static tree exists. Local desktop templates are never edited.
     for page in output_dir.rglob("*.html"):
         relative_path = page.relative_to(output_dir).as_posix()
+        # Original HTML samples beneath docs/ are source attachments, not site pages.
+        if relative_path.startswith("docs/"):
+            continue
         page.write_text(
             add_search_metadata(page.read_text(encoding="utf-8"), relative_path, noindex=noindex),
             encoding="utf-8",
