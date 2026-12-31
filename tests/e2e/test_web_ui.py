@@ -951,6 +951,46 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator("#fileName").inner_text() == "plan.png"
             assert page.locator("#geometryCount").inner_text() == "1 manual wall"
             assert page.locator("#saveProject").is_enabled()
+
+            def assert_bad_analysis_is_rejected(candidate, filename, expected_reason):
+                page.locator("#projectInput").set_input_files({
+                    "name": filename,
+                    "mimeType": "application/vnd.planline.project+json",
+                    "buffer": json.dumps(candidate).encode("utf-8"),
+                })
+                page.wait_for_function(
+                    "() => document.querySelector('#projectInput')?.files.length === 0 && " +
+                    "document.querySelector('#notice b')?.textContent === 'Could not open project' && " +
+                    "document.querySelector('#notice span')?.textContent.includes(" +
+                    json.dumps(expected_reason) + ")"
+                )
+                assert page.locator("#fileName").inner_text() == "plan.png"
+                assert page.locator("#geometryCount").inner_text() == "1 manual wall"
+                assert page.locator("#saveProject").is_enabled()
+
+            malformed_detection_project = json.loads(json.dumps(project_payload))
+            malformed_detection_project["analysis_result"]["detections"][0]["class_name"] = None
+            assert_bad_analysis_is_rejected(
+                malformed_detection_project,
+                "malformed-detection.planline",
+                "invalid project analysis data",
+            )
+
+            malformed_association_project = json.loads(json.dumps(project_payload))
+            malformed_association_project["analysis_result"]["dimension_regions"][0]["association"]["candidate_lines"] = {}
+            assert_bad_analysis_is_rejected(
+                malformed_association_project,
+                "malformed-association.planline",
+                "invalid project analysis data",
+            )
+
+            remote_preview_project = json.loads(json.dumps(project_payload))
+            remote_preview_project["analysis_result"]["preview_data_url"] = "https://example.invalid/plan.png"
+            assert_bad_analysis_is_rejected(
+                remote_preview_project,
+                "remote-preview.planline",
+                "invalid project analysis data",
+            )
             assert page.locator("#brightnessControl").input_value() == "20"
             assert page.locator("#contrastControl").input_value() == "1.25"
             assert page.locator("#geometryCount").inner_text() == "1 manual wall"
