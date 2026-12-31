@@ -1632,6 +1632,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
         "junction_tolerance_px":2.0,
         "scale":None,
         "measurements":[],
+        "skipped_dimensions":[],
         "skipped_walls":[],
         "wall_regions_used":4,
         "detected_wall_regions":4,
