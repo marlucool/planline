@@ -70,6 +70,7 @@ The following routes are provided by the local FastAPI backend. Core application
 | `POST /api/validate-dimension-chain` | Check the arithmetic of a manually supplied dimension chain. |
 | `POST /api/solve-dimension-constraints` | Solve explicitly reviewed X/Y constraints and report conflicts or unresolved spans. |
 | `POST /api/reconstruct-wall-draft` | Generate reviewable wall-face draft edges from verified dimensions and associations. |
+| `POST /api/geometry-qa` | Assess a geometry snapshot for draft DXF export readiness without modifying it; measured-CAD certification is always false. |
 | `POST /api/export-dxf` | Export reviewed geometry and annotations as layered DXF. |
 | `GET /api/dwg-capability` | Report whether the optional ODA File Converter is available. |
 | `POST /api/export-dwg` | Convert the reviewed DXF payload to DWG when ODA File Converter is installed. |
@@ -102,6 +103,8 @@ The following routes are provided by the local FastAPI backend. Core application
 | `GET /api/ocr/jobs` | List OCR training and benchmark jobs. |
 | `GET /api/ocr/jobs/{job_id}` | Read one OCR job and its current state. |
 | `POST /api/ocr/jobs/{job_id}/cancel` | Request cancellation of an active OCR job. |
+
+The geometry QA endpoint accepts the same typed geometry payload as DXF export and returns exporter-validation, calibration, wall-segment and room-polygon checks. Its `export_ready` flag means only that the submitted editable draft passes those blocking checks; `certified_measured_cad` is always false. The assessment is read-only and does not establish detector/OCR accuracy, dimension association correctness or surveyed accuracy.
 
 OCR dataset writes are deliberately verification-gated: adding or editing a sample without an explicit verified flag returns HTTP 422. This is a backend requirement, not merely a UI convention. Recognition output is never promoted to a verified training label automatically.
 
