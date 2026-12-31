@@ -51,7 +51,10 @@ def _is_release_asset_url(value: Any) -> bool:
 def _is_release_page_url(value: Any) -> bool:
     if not isinstance(value, str):
         return False
-    parsed = urllib.parse.urlparse(value)
+    try:
+        parsed = urllib.parse.urlparse(value)
+    except ValueError:
+        return False
     return (
         parsed.scheme.lower() == "https"
         and parsed.netloc.lower() == "github.com"

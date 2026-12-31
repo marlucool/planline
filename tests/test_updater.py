@@ -168,6 +168,7 @@ def test_release_page_url_is_pinned_to_planline_github_releases() -> None:
         "https://github.com.evil.example/marlucool/planline/releases/tag/x",
         "https://github.com/marlucool/planline/releases/tag/x?redirect=https://evil.example",
         "javascript:alert(1)",
+        "https://[",
     ):
         assert updater._safe_release_page_url(supplied) == expected
 
