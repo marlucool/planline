@@ -4053,7 +4053,9 @@ function isValidReconstructionState(reconstruction, segments, analysisResult) {
         !Array.isArray(reconstruction.warnings) || !Array.isArray(reconstruction.segments)) return false;
     if (reconstruction.segments.length !== automaticPreview.length) return false;
   } else {
-    if (automaticPreview.length > 0 || !generated.length || reconstruction.status !== "draft" ||
+    if (automaticPreview.length > 0 || !generated.length ||
+        reconstruction.status !== "draft" ||
+        reconstruction.geometry_kind !== "detected_wall_face_edges" ||
         !Number.isFinite(reconstruction.scale?.pixels_per_mm_x) ||
         reconstruction.scale.pixels_per_mm_x <= 0 ||
         !Number.isFinite(reconstruction.scale?.pixels_per_mm_y) ||
