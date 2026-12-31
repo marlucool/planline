@@ -105,3 +105,5 @@ def test_upload_analysis_triggers_automatic_preview_and_blocks_unscaled_cad_expo
     assert "created_by_auto_preview" in drawing_js
     assert "unscaledAutomaticPreview" in drawing_js
     assert "Rebuild using verified dimensions" in drawing_html
+    assert "segment.created_by_auto_preview === true" in drawing_js
+    assert "segment.created_by_auto_preview === true" in drawing_js
