@@ -2066,12 +2066,14 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert no_op_drag["signature"] == "sentinel-solved-signature"
             assert no_op_drag["undo"] == {"sentinel": True}
 
-            # Consume the click generated after pointer-up instead of allowing
-            # it to dispatch a fresh selection at the release position.
+            # Suppress the synthetic click at the pointer-up location, but
+            # do not swallow a later intentional click elsewhere.
             page.evaluate("""() => {
+                const bounds = document.querySelector("#previewImage").getBoundingClientRect();
                 state.geometry.mode = "select";
                 state.geometry.selectedId = null;
-                state.geometry.suppressNextClick = true;
+                state.geometry.suppressClickPoint = { x: bounds.left + 60, y: bounds.top + 150 };
+                state.geometry.suppressClickUntil = performance.now() + 250;
             }""")
             page.locator("#previewImage").click(position={"x": 60, "y": 150})
             assert page.evaluate("state.geometry.selectedId") is None
