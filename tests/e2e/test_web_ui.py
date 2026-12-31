@@ -1112,13 +1112,25 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator("#saveProject").is_enabled()
             page.locator("#fitView").click()
             page.locator("#drawWallTool").click()
-            page.locator("#previewImage").click(position={"x": 20, "y": 270})
-            page.locator("#previewImage").click(position={"x": 80, "y": 270})
+
+            # The legacy project is restored while the viewport is narrow.
+            # Fit-to-view scales the raster to the available canvas, so use
+            # image-relative coordinates rather than fixed CSS pixels.
+            def click_drawing_fraction(x_fraction: float, y_fraction: float) -> None:
+                bounds = page.locator("#previewImage").bounding_box()
+                assert bounds and bounds["width"] > 10 and bounds["height"] > 10
+                page.mouse.click(
+                    bounds["x"] + bounds["width"] * x_fraction,
+                    bounds["y"] + bounds["height"] * y_fraction,
+                )
+
+            click_drawing_fraction(0.05, 0.90)
+            click_drawing_fraction(0.20, 0.90)
             page.locator("#drawRoomTool").click()
-            page.locator("#previewImage").click(position={"x": 150, "y": 90})
-            page.locator("#previewImage").click(position={"x": 210, "y": 90})
-            page.locator("#previewImage").click(position={"x": 210, "y": 150})
-            page.locator("#previewImage").click(position={"x": 150, "y": 150})
+            click_drawing_fraction(0.375, 0.30)
+            click_drawing_fraction(0.525, 0.30)
+            click_drawing_fraction(0.525, 0.50)
+            click_drawing_fraction(0.375, 0.50)
             page.locator("#finishRoom").click()
             assert page.locator("#saveProject").is_enabled()
             save_preflight = page.evaluate("""() => ({
