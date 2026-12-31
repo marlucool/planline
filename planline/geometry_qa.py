@@ -26,6 +26,7 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
     checks.append({
         "check": "exporter_validation",
         "passed": exporter_valid,
+        "blocking": True,
         "detail": exporter_detail,
     })
 
@@ -46,6 +47,7 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
     checks.append({
         "check": "calibration",
         "passed": calibrated,
+        "blocking": True,
         "detail": (
             f"Coordinates use {scale_x:.6f} px/mm on X and {scale_y:.6f} px/mm on Y."
             if calibrated and scale_x is not None and scale_y is not None
@@ -70,6 +72,7 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
     checks.append({
         "check": "wall_segments",
         "passed": not degenerate_walls,
+        "blocking": True,
         "detail": (
             f"{len(degenerate_walls)} wall segment(s) are degenerate: " + ", ".join(degenerate_walls[:10])
             if degenerate_walls
@@ -84,6 +87,7 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
     checks.append({
         "check": "room_polygons",
         "passed": True,
+        "blocking": True,
         "detail": (
             f"All {len(request.rooms)} room polygon(s) passed the DXF request's "
             "simple-polygon and non-degenerate-area validation."
@@ -95,15 +99,15 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
     checks.append({
         "check": "measured_certification",
         "passed": False,
+        "blocking": False,
         "detail": (
             "Planline exports editable draft geometry for human inspection. It is not certified "
             "measured CAD and carries no surveyed-accuracy or construction-use guarantee."
         ),
     })
 
-    blocking_checks = [
-        item for item in checks if item["check"] != "measured_certification"
-    ]
+    blocking_checks = [item for item in checks if item["blocking"]]
+    advisory_checks = [item for item in checks if not item["blocking"]]
     export_ready = all(item["passed"] for item in blocking_checks)
     return {
         "schema": "planline-geometry-qa-report/v1",
@@ -117,8 +121,9 @@ def assess_geometry_quality(request: ManualGeometryDXFRequest) -> dict[str, Any]
         "scale_px_per_mm_x": scale_x,
         "scale_px_per_mm_y": scale_y,
         "checks": checks,
-        "passed_checks": sum(1 for item in checks if item["passed"]),
-        "failed_checks": sum(1 for item in checks if not item["passed"]),
+        "passed_checks": sum(1 for item in blocking_checks if item["passed"]),
+        "failed_checks": sum(1 for item in blocking_checks if not item["passed"]),
+        "advisory_count": len(advisory_checks),
         "export_ready": export_ready,
         "certified_measured_cad": False,
         "notes": [
