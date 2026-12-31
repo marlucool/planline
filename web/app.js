@@ -4001,6 +4001,29 @@ function isValidProjectGeometry(project) {
   });
 }
 
+function isValidEmbeddedProjectSource(source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return false;
+  if (typeof source.filename !== "string" || source.filename.length < 1 ||
+      source.filename.length > 255 || /[\\/\u0000-\u001f\u007f]/.test(source.filename)) return false;
+  if (!Number.isSafeInteger(source.size_bytes) || source.size_bytes < 1 ||
+      source.size_bytes > 25 * 1024 * 1024) return false;
+  if (typeof source.data_base64 !== "string") return false;
+
+  const expectedLength = Math.ceil(source.size_bytes / 3) * 4;
+  if (source.data_base64.length !== expectedLength ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(source.data_base64)) return false;
+  const expectedPadding = (3 - (source.size_bytes % 3)) % 3;
+  const actualPadding = source.data_base64.endsWith("==") ? 2 :
+    source.data_base64.endsWith("=") ? 1 : 0;
+  if (actualPadding !== expectedPadding) return false;
+
+  if (source.mime_type !== undefined &&
+      (typeof source.mime_type !== "string" || source.mime_type.length > 128)) return false;
+  if (source.last_modified !== undefined &&
+      (!Number.isFinite(source.last_modified) || source.last_modified < 0)) return false;
+  return true;
+}
+
 function isSafeProjectImageDataUrl(value, maximumLength) {
   if (typeof value !== "string" || value.length > maximumLength) return false;
   const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
@@ -4186,7 +4209,11 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     }
     const validationFailures = [];
     if (project.format !== "planline-project" || project.format_version !== 1) validationFailures.push("unsupported format/version");
-    if (!project.source?.filename || !project.source?.data_base64) validationFailures.push("missing embedded source drawing");
+    if (!project.source?.filename || !project.source?.data_base64) {
+      validationFailures.push("missing embedded source drawing");
+    } else if (!isValidEmbeddedProjectSource(project.source)) {
+      validationFailures.push("invalid embedded source drawing metadata");
+    }
     const hasAnalysisEnvelope = Boolean(
       project.analysis_result?.image &&
       Array.isArray(project.analysis_result.detections) &&
@@ -4217,7 +4244,7 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       validationFailures.push("invalid reconstruction metadata");
     }
     if (!/\.(png|jpe?g|webp|tiff?|pdf)$/i.test(project.source?.filename || "")) validationFailures.push("unsupported source filename");
-    if (!Number.isInteger(project.source?.size_bytes) || project.source.size_bytes < 1 ||
+    if (!Number.isSafeInteger(project.source?.size_bytes) || project.source.size_bytes < 1 ||
         project.source.size_bytes > 25 * 1024 * 1024) validationFailures.push("invalid source file size");
     if (!Number.isFinite(project.analysis_result?.image?.width) || project.analysis_result.image.width < 1 ||
         !Number.isFinite(project.analysis_result?.image?.height) || project.analysis_result.image.height < 1) validationFailures.push("invalid image dimensions");
