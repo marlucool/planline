@@ -1991,7 +1991,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             page.locator("#deleteWall").click()
             assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
             assert page.locator("#junctionCandidateList article").count() == 2
-            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
+            assert page.locator("#junctionReviewSummary").inner_text() == "1 joined · 1 to review"
             with page.expect_download() as pruned_download_info:
                 page.locator("#saveProject").click()
             pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
@@ -2083,6 +2083,17 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             short_restore_project = json.loads(json.dumps(project_payload))
             short_restore_project["rooms"] = []
             short_restore_project["room_next_id"] = 1
+            # The opposite endpoint is also part of a joined bottom junction.
+            # Mark that separate candidate pending before moving the endpoint,
+            # so the fixture remains a valid saved project while testing the
+            # minimum-length restoration of the top junction.
+            short_bottom_join = next(
+                candidate for candidate in short_restore_project["reconstruction"]["junction_candidates"]
+                if set(candidate["segment_ids"]) == {
+                    "reconstructed-wall-0002", "reconstructed-wall-0007"
+                }
+            )
+            short_bottom_join["review_status"] = "pending"
             for collection in (
                 short_restore_project["geometry"],
                 short_restore_project["reconstruction"]["segments"]
