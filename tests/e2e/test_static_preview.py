@@ -241,7 +241,11 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
 
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text()
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
                     expect(page.locator("#calibrationState")).to_have_text("Applied")
@@ -267,7 +271,11 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     expect(page.locator("#notice")).to_contain_text("Unsupported Planline project file")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text()
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
                     expect(page.locator("#calibrationState")).to_have_text("Applied")
@@ -286,7 +294,11 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     expect(page.locator("#notice")).to_contain_text("Select Open project")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
+                        "() => ['Project opened', 'Could not open project'].includes(" +
+                        "document.querySelector('#notice b')?.textContent)"
+                    )
+                    assert page.locator("#notice b").inner_text() == "Project opened", (
+                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text()
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
 
