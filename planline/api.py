@@ -44,6 +44,10 @@ except ImportError:  # The optional converter is absent in lightweight test/runt
 from . import __version__, updater
 
 from .association import associate_dimensions
+from .automatic_wall_preview import (
+    AutomaticWallPreviewRequest,
+    create_automatic_wall_preview,
+)
 from .constraints import DimensionChainRequest, validate_dimension_chain
 from .constraint_solver import DimensionConstraintGraphRequest, solve_dimension_constraints
 from .dxf_export import ManualGeometryDXFRequest, export_manual_geometry_dxf
@@ -706,6 +710,7 @@ def health() -> dict[str, Any]:
         "dimension_association_available": True,
         "manual_geometry_available": True,
         "automatic_geometry_available": False,
+        "automatic_wall_preview_available": True,
         "dimension_driven_wall_draft_available": True,
         "geometry_available": False,
     }
@@ -769,6 +774,12 @@ def reconstruct_wall_draft_endpoint(request: WallReconstructionRequest) -> dict[
         return reconstruct_wall_edges(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/automatic-wall-preview")
+def automatic_wall_preview_endpoint(request: AutomaticWallPreviewRequest) -> dict[str, Any]:
+    """Create an unscaled, editable first-pass wall preview directly after detection."""
+    return create_automatic_wall_preview(request)
 
 
 @app.post("/api/geometry-qa")
