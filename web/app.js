@@ -4166,21 +4166,110 @@ function isValidProjectReview(review, image) {
   }
 
   for (const entry of review.manual_dimension_text_review) {
-    // Legacy or damaged entries are counted as unmatched during restore;
-    // they must not be allowed to crash the whole project replacement.
+    // Legacy non-object records remain unmatched during restore. Validate all
+    // typed nested content before any of it is copied into live form controls.
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (entry.raw_text !== undefined && entry.raw_text !== null &&
+        (typeof entry.raw_text !== "string" || entry.raw_text.length > 256)) return false;
+    if (entry.text_style !== undefined &&
+        !["unknown", "printed", "handwritten", "unclear"].includes(entry.text_style)) return false;
+    if (entry.verified !== undefined && typeof entry.verified !== "boolean") return false;
+    if (entry.unit_assumed !== undefined && typeof entry.unit_assumed !== "boolean") return false;
+    if (entry.detector_confidence !== undefined &&
+        (!Number.isFinite(entry.detector_confidence) ||
+         entry.detector_confidence < 0 || entry.detector_confidence > 1)) return false;
+    if (entry.parsed_value_mm !== undefined && entry.parsed_value_mm !== null) {
+      if ((typeof entry.parsed_value_mm !== "string" &&
+           typeof entry.parsed_value_mm !== "number") ||
+          String(entry.parsed_value_mm).length > 64 ||
+          !Number.isFinite(Number(entry.parsed_value_mm)) ||
+          Number(entry.parsed_value_mm) <= 0) return false;
+    }
+    if (entry.dimension_type !== undefined && entry.dimension_type !== null &&
+        (typeof entry.dimension_type !== "string" || entry.dimension_type.length > 32)) return false;
+
+    const detectionId = entry.detection_id;
+    if (detectionId !== undefined &&
+        (typeof detectionId !== "string" || detectionId.length > 100)) return false;
+    const suggestion = entry.ocr_suggestion;
+    if (suggestion !== undefined && suggestion !== null) {
+      if (typeof suggestion !== "object" || Array.isArray(suggestion)) return false;
+      if (suggestion.detection_id !== undefined &&
+          (typeof suggestion.detection_id !== "string" ||
+           (detectionId && suggestion.detection_id !== detectionId))) return false;
+      if (suggestion.text !== undefined &&
+          (typeof suggestion.text !== "string" || suggestion.text.length > 256)) return false;
+      if (suggestion.confidence !== undefined &&
+          (!Number.isFinite(suggestion.confidence) ||
+           suggestion.confidence < 0 || suggestion.confidence > 1)) return false;
+    }
+
     const association = entry.association;
-    if (!association || typeof association !== "object" || Array.isArray(association)) continue;
-    if (association.candidate_lines !== undefined &&
+    if (association === undefined || association === null) continue;
+    if (typeof association !== "object" || Array.isArray(association)) return false;
+    if (association.status !== undefined &&
+        (typeof association.status !== "string" || association.status.length > 64)) return false;
+    if (association.dimension_line_id !== undefined &&
+        association.dimension_line_id !== null &&
+        (typeof association.dimension_line_id !== "string" ||
+         association.dimension_line_id.length > 100)) return false;
+    if (association.wall_ids !== undefined &&
+        (!Array.isArray(association.wall_ids) || association.wall_ids.length > 2 ||
+         !association.wall_ids.every((id) => typeof id === "string" && id.length <= 100))) return false;
+    if (association.wall_span_px !== undefined && association.wall_span_px !== null &&
+        (!Number.isFinite(association.wall_span_px) || association.wall_span_px <= 0)) return false;
+    if (association.confirmed !== undefined && typeof association.confirmed !== "boolean") return false;
+    if (association.candidate_lines !== undefined && association.candidate_lines !== null &&
         (!Array.isArray(association.candidate_lines) ||
          association.candidate_lines.length > 1000)) return false;
+
     for (const candidate of association.candidate_lines || []) {
-      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
-      if (candidate.wall_spans !== undefined &&
-          (!Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000 ||
-           candidate.wall_spans.some((span) =>
-             !span || typeof span !== "object" || Array.isArray(span)
-           ))) return false;
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate) ||
+          typeof candidate.dimension_line_id !== "string" ||
+          candidate.dimension_line_id.length > 100 ||
+          !["horizontal", "vertical"].includes(candidate.orientation)) return false;
+      for (const scoreName of ["score", "assignment_score"]) {
+        if (candidate[scoreName] !== undefined &&
+            (!Number.isFinite(candidate[scoreName]) ||
+             candidate[scoreName] < 0 || candidate[scoreName] > 1)) return false;
+      }
+      if (candidate.wall_span_status !== undefined &&
+          (typeof candidate.wall_span_status !== "string" ||
+           candidate.wall_span_status.length > 64)) return false;
+      if (candidate.wall_spans !== undefined && candidate.wall_spans !== null &&
+          (!Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000)) return false;
+      for (const span of candidate.wall_spans || []) {
+        if (!span || typeof span !== "object" || Array.isArray(span) ||
+            !Array.isArray(span.wall_ids) || span.wall_ids.length !== 2 ||
+            !span.wall_ids.every((id) => typeof id === "string" && id.length <= 100) ||
+            !["horizontal", "vertical"].includes(span.orientation)) return false;
+        if (span.method !== undefined &&
+            (typeof span.method !== "string" || span.method.length > 64)) return false;
+        if (span.span_px !== undefined &&
+            (!Number.isFinite(span.span_px) || span.span_px <= 0)) return false;
+        for (const scoreName of ["score", "assignment_score"]) {
+          if (span[scoreName] !== undefined &&
+              (!Number.isFinite(span[scoreName]) ||
+               span[scoreName] < 0 || span[scoreName] > 1)) return false;
+        }
+        if (span.globally_assigned !== undefined &&
+            typeof span.globally_assigned !== "boolean") return false;
+        if (span.globally_assigned_to !== undefined &&
+            span.globally_assigned_to !== null &&
+            (typeof span.globally_assigned_to !== "string" ||
+             span.globally_assigned_to.length > 100)) return false;
+        if (span.gap_center_px !== undefined && !inBounds(span.gap_center_px)) return false;
+        if (span.intervening_wall_count !== undefined &&
+            (!Number.isSafeInteger(span.intervening_wall_count) ||
+             span.intervening_wall_count < 0)) return false;
+        for (const offsetName of [
+          "text_center_offset_px", "line_center_offset_px",
+          "endpoint_residual_px", "perpendicular_offset_px"
+        ]) {
+          if (span[offsetName] !== undefined &&
+              (!Number.isFinite(span[offsetName]) || span[offsetName] < 0)) return false;
+        }
+      }
     }
   }
   return true;
