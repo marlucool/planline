@@ -3540,6 +3540,17 @@ function decodeFileBase64(value) {
 }
 
 async function saveProject() {
+  try {
+    await saveProjectSnapshot();
+  } catch (error) {
+    showNotice(
+      "Could not save project",
+      error?.message || "Planline could not package the current drawing. Your open workspace has not been changed."
+    );
+  }
+}
+
+async function saveProjectSnapshot() {
   if (state.staleDimensionIds.size) {
     showNotice(
       "Revalidate saved dimensions before saving",
