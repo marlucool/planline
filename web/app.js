@@ -4352,7 +4352,14 @@ function isValidProjectReview(review, image) {
             span.globally_assigned_to !== null &&
             (typeof span.globally_assigned_to !== "string" ||
              span.globally_assigned_to.length > 100)) return fail("review-validation-33");
-        if (span.gap_center_px !== undefined && !inBounds(span.gap_center_px)) return fail("review-validation-34");
+        // gap_center_px is a scalar coordinate along the dimension-line axis,
+        // not an {x, y} point. Horizontal spans use image X; vertical spans use Y.
+        const gapAxisLimit = span.orientation === "horizontal" ? image.width : image.height;
+        if (span.gap_center_px !== undefined &&
+            (!Number.isFinite(span.gap_center_px) ||
+             span.gap_center_px < 0 || span.gap_center_px > gapAxisLimit)) {
+          return fail("review-validation-34");
+        }
         if (span.intervening_wall_count !== undefined &&
             (!Number.isSafeInteger(span.intervening_wall_count) ||
              span.intervening_wall_count < 0)) return fail("review-validation-35");
