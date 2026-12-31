@@ -900,14 +900,35 @@ function syncReconstructionSegmentCopies() {
       .filter((segment) => segment.created_by_reconstruction || segment.created_by_auto_preview)
       .map((segment) => [segment.id, segment])
   );
-  state.reconstruction.segments = state.reconstruction.segments.map((segment) => {
-    const current = live.get(segment.id);
-    return current ? {
-      ...segment,
-      start_px: { ...current.start_px },
-      end_px: { ...current.end_px }
-    } : segment;
-  });
+  const liveIds = new Set(live.keys());
+  // Drop topology suggestions that reference a deleted edge. If the removed
+  // edge was part of a joined pair, restore the surviving endpoint first.
+  state.reconstruction.junction_candidates = (state.reconstruction.junction_candidates || [])
+    .filter((candidate) => {
+      const references = candidate.endpoints || [];
+      const missingReference = references.some((reference) => !liveIds.has(reference.segment_id));
+      if (missingReference && candidate.review_status === "joined") {
+        for (const reference of references) {
+          const current = live.get(reference.segment_id);
+          if (current && ["start_px", "end_px"].includes(reference.endpoint) &&
+              reference.original_point_px) {
+            current[reference.endpoint] = { ...reference.original_point_px };
+          }
+        }
+      }
+      return !missingReference &&
+        (candidate.segment_ids || []).every((id) => liveIds.has(id));
+    });
+  state.reconstruction.segments = state.reconstruction.segments
+    .filter((segment) => liveIds.has(segment.id))
+    .map((segment) => {
+      const current = live.get(segment.id);
+      return {
+        ...segment,
+        start_px: { ...current.start_px },
+        end_px: { ...current.end_px }
+      };
+    });
 }
 
 function junctionCandidateHasConflict(candidate, candidateIndex) {
@@ -984,7 +1005,8 @@ function applyJunctionCandidate(index) {
   }
   const resolved = references.map((reference) => {
     const segment = state.geometry.segments.find((item) =>
-      item.id === reference.segment_id && item.created_by_reconstruction === true
+      item.id === reference.segment_id &&
+        (item.created_by_reconstruction === true || item.created_by_auto_preview === true)
     );
     const property = reference.endpoint;
     const current = segment && ["start_px", "end_px"].includes(property) ? segment[property] : null;
@@ -1016,7 +1038,8 @@ function undoJunctionCandidate(index) {
   if (!candidate || candidate.review_status !== "joined") return;
   for (const reference of candidate.endpoints || []) {
     const segment = state.geometry.segments.find((item) =>
-      item.id === reference.segment_id && item.created_by_reconstruction === true
+      item.id === reference.segment_id &&
+        (item.created_by_reconstruction === true || item.created_by_auto_preview === true)
     );
     if (!segment || !["start_px", "end_px"].includes(reference.endpoint)) {
       showNotice("Could not undo junction", "A referenced wall edge is missing. Reopen the source project or regenerate the draft.");
@@ -1801,7 +1824,10 @@ function undoManualWall() {
 function deleteSelectedManualWall() {
   if (!state.geometry.selectedId) return;
   state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== state.geometry.selectedId);
-  if (!state.geometry.segments.some((segment) => segment.created_by_reconstruction)) {
+  syncReconstructionSegmentCopies();
+  if (!state.geometry.segments.some((segment) =>
+    segment.created_by_reconstruction || segment.created_by_auto_preview
+  )) {
     state.reconstruction = null;
     $("#reconstructionStatus").textContent = "No generated wall edges remain.";
     $("#reconstructionStatus").dataset.state = "";
@@ -2138,7 +2164,8 @@ function buildGeometryExportPayload() {
         id: segment.id,
         start_px: segment.start_px,
         end_px: segment.end_px,
-        source_detection_id: segment.created_by_reconstruction ? segment.source_detection_id : null
+        source_detection_id: segment.created_by_reconstruction || segment.created_by_auto_preview
+          ? segment.source_detection_id : null
       })),
       rooms: state.geometry.rooms.map((room) => ({
         id: room.id,
@@ -2320,10 +2347,12 @@ function exportManualGeometrySvg() {
     '" fill="rgba(36,132,100,0.12)" stroke="#248464" stroke-width="4" />'
   );
   const lines = state.geometry.segments.map((segment) =>
-    '<line id="' + segment.id + '" data-source="' + (segment.created_by_reconstruction ? "detected-wall-draft" : "manual") +
+    '<line id="' + segment.id + '" data-source="' +
+    (segment.created_by_reconstruction ? "detected-wall-draft" :
+      segment.created_by_auto_preview ? "automatic-wall-preview" : "manual") +
     '" x1="' + segment.start_px.x + '" y1="' + segment.start_px.y +
     '" x2="' + segment.end_px.x + '" y2="' + segment.end_px.y +
-    '" stroke="' + (segment.created_by_reconstruction ? "#c47734" : "#172b4d") +
+    '" stroke="' + (segment.created_by_reconstruction || segment.created_by_auto_preview ? "#c47734" : "#172b4d") +
     '" stroke-width="6" stroke-linecap="round" />'
   );
   const openingLines = state.geometry.openings.map((opening) =>
@@ -2339,8 +2368,11 @@ function exportManualGeometrySvg() {
     '" viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none">\n' +
     '  <metadata>Planline editable linework: ' + state.geometry.segments.length + ' wall edges, ' +
     state.geometry.rooms.length + ' room polygons and ' + state.geometry.openings.length + ' opening markers. Coordinates are in original source-image pixels. ' +
-    (state.reconstruction ? 'Wall draft uses X/Y scales derived from confirmed dimensions and remains unverified.' :
-      scaleX && scaleY ? 'Physical scale uses an explicit user reference; it is not verified geometry.' : 'No physical scale is embedded.') +
+    (state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+      ? 'Automatic wall preview remains in source-image pixels and is not metric geometry.'
+      : state.reconstruction ? 'Wall draft uses X/Y scales derived from confirmed dimensions and remains unverified.'
+        : scaleX && scaleY ? 'Physical scale uses an explicit user reference; it is not verified geometry.'
+          : 'No physical scale is embedded.') +
     '</metadata>\n  ' + elements + '\n</svg>';
   const blob = new Blob([svg], { type: "image/svg+xml" });
   const url = URL.createObjectURL(blob);
@@ -4280,12 +4312,16 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       const staleIds = new Set(restoreSummary.staleDimensionIds);
       const undoGeometry = Array.isArray(state.dimensionGraphAdjustmentUndo?.geometryBefore)
         ? state.dimensionGraphAdjustmentUndo.geometryBefore : state.geometry.segments;
-      state.geometry.segments = undoGeometry.filter((segment) => !segment.created_by_reconstruction);
-      state.reconstruction = null;
+      if (state.reconstruction?.geometry_kind !== "automatic_unscaled_wall_face_preview") {
+        state.geometry.segments = undoGeometry.filter((segment) =>
+          !segment.created_by_reconstruction && !segment.created_by_auto_preview
+        );
+        state.reconstruction = null;
       state.dimensionGraphAdjustmentUndo = null;
-      $("#reconstructionStatus").textContent =
-        "The saved dimension-driven draft was not restored because one or more cached measurements failed current revalidation.";
-      $("#reconstructionStatus").dataset.state = "warning";
+        $("#reconstructionStatus").textContent =
+          "The saved dimension-driven draft was not restored because one or more cached measurements failed current revalidation.";
+        $("#reconstructionStatus").dataset.state = "warning";
+      }
       syncReconstructionSegmentCopies();
       const graph = collectDimensionGraphForm();
       graph.constraints = graph.constraints.filter((item) =>
@@ -4634,6 +4670,7 @@ function dimensionGeometrySignature(
       id: segment.id,
       source_detection_id: segment.source_detection_id || null,
       created_by_reconstruction: segment.created_by_reconstruction === true,
+      created_by_auto_preview: segment.created_by_auto_preview === true,
       wall_orientation: segment.wall_orientation || null,
       wall_face_index: segment.wall_face_index || null,
       start_px: segment.start_px,
