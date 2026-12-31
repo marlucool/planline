@@ -1693,14 +1693,15 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                         "scale_px_per_mm_x":0.04,
                         "scale_px_per_mm_y":0.06,
                         "checks":[
-                            {"check":"exporter_validation","passed":True,"detail":"The reviewed geometry passes DXF validation."},
-                            {"check":"calibration","passed":True,"detail":"X/Y metric scales are present."},
-                            {"check":"wall_segments","passed":True,"detail":"All wall segments have valid endpoints."},
-                            {"check":"room_polygons","passed":True,"detail":"All room polygons are simple."},
-                            {"check":"measured_certification","passed":False,"detail":"Draft linework is not certified measured CAD."}
+                            {"check":"exporter_validation","passed":True,"blocking":True,"detail":"The reviewed geometry passes DXF validation."},
+                            {"check":"calibration","passed":True,"blocking":True,"detail":"X/Y metric scales are present."},
+                            {"check":"wall_segments","passed":True,"blocking":True,"detail":"All wall segments have valid endpoints."},
+                            {"check":"room_polygons","passed":True,"blocking":True,"detail":"All room polygons are simple."},
+                            {"check":"measured_certification","passed":False,"blocking":False,"detail":"Draft linework is not certified measured CAD."}
                         ],
                         "passed_checks":4,
-                        "failed_checks":1,
+                        "failed_checks":0,
+                        "advisory_count":1,
                         "export_ready":True,
                         "certified_measured_cad":False,
                         "notes":[]
@@ -2029,8 +2030,11 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "!document.querySelector('#geometryQaPanel').classList.contains('hidden')"
             )
             assert page.locator("#geometryQaHeading").inner_text() == "Draft export checks passed"
+            assert "0 checks need review" in page.locator("#geometryQaSummary").inner_text()
+            assert "1 informational caveat" in page.locator("#geometryQaSummary").inner_text()
             assert "not certified" in page.locator("#geometryQaChecks").inner_text().lower()
             assert page.locator("#geometryQaChecks li").count() == 5
+            assert page.locator('#geometryQaChecks li[data-status="info"]').count() == 1
             assert [item["id"] for item in requests["geometry_qa"]["segments"]] == [
                 item["id"] for item in project_payload["geometry"]
             ]
