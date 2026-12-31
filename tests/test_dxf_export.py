@@ -56,6 +56,58 @@ def sample_request(**overrides) -> ManualGeometryDXFRequest:
     return ManualGeometryDXFRequest(**values)
 
 
+def test_geometry_qa_endpoint_reports_draft_readiness_without_certifying_it() -> None:
+    request = sample_request()
+    before = request.model_dump(mode="json")
+    response = TestClient(app).post(
+        "/api/geometry-qa",
+        json=before,
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["schema"] == "planline-geometry-qa-report/v1"
+    assert report["export_ready"] is True
+    assert report["certified_measured_cad"] is False
+    assert report["calibrated"] is True
+    assert report["passed_checks"] == 4
+    assert report["failed_checks"] == 0
+    assert report["advisory_count"] == 1
+    assert report["counts"] == {
+        "wall_segments": 1,
+        "room_polygons": 1,
+        "opening_markers": 0,
+        "dimension_annotations": 0,
+    }
+    assert request.model_dump(mode="json") == before
+    checks = {item["check"]: item for item in report["checks"]}
+    assert checks["exporter_validation"]["passed"] is True
+    assert checks["calibration"]["passed"] is True
+    assert checks["wall_segments"]["passed"] is True
+    assert checks["room_polygons"]["passed"] is True
+    assert checks["measured_certification"]["passed"] is False
+    assert checks["measured_certification"]["blocking"] is False
+
+
+def test_geometry_qa_endpoint_blocks_metric_readiness_without_calibration() -> None:
+    request = sample_request(pixels_per_mm=None)
+    response = TestClient(app).post(
+        "/api/geometry-qa",
+        json=request.model_dump(mode="json"),
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["calibrated"] is False
+    assert report["export_ready"] is False
+    assert report["certified_measured_cad"] is False
+    checks = {item["check"]: item for item in report["checks"]}
+    assert checks["exporter_validation"]["passed"] is True
+    assert checks["calibration"]["passed"] is False
+    assert report["failed_checks"] == 1
+    assert report["advisory_count"] == 1
+
+
 def test_dxf_contains_wall_lines_and_closed_room_polylines_in_mm() -> None:
     text = export_manual_geometry_dxf(sample_request()).decode("ascii")
     assert "$INSUNITS" in text

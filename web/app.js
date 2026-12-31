@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const PREVIEW_MODE = window.PLANLINE_PREVIEW === true;
-const state = { file: null, objectUrl: null, result: null, projectSaveInProgress: false, projectSaveStatus: "idle", previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, reconstruction: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
+const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, projectSaveInProgress: false, projectSaveStatus: "idle", reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
 
 // A direct workflow link takes priority over asynchronous demo/API progress updates.
 let workflowNavigationStage = null;
@@ -1352,6 +1352,45 @@ function removeOpeningMarker(openingId) {
   showNotice("Opening marker removed", "The source wall-gap suggestion remains available for review.");
 }
 
+function renderGeometryQaReport() {
+  const panel = $("#geometryQaPanel");
+  const report = state.geometryQaResult;
+  if (!panel) return;
+  panel.classList.toggle("hidden", !report);
+  if (!report) return;
+
+  $("#geometryQaHeading").textContent = report.export_ready
+    ? "Draft export checks passed"
+    : "Draft export needs attention";
+  const passedLabel = report.passed_checks + (report.passed_checks === 1 ? " blocking check passed" : " blocking checks passed");
+  const failedLabel = report.failed_checks + (report.failed_checks === 1 ? " check needs review" : " checks need review");
+  const advisoryLabel = report.advisory_count
+    ? " · " + report.advisory_count + (report.advisory_count === 1 ? " informational caveat" : " informational caveats")
+    : "";
+  $("#geometryQaSummary").textContent =
+    passedLabel + " · " + failedLabel + advisoryLabel +
+    ". This is a draft-export assessment, not a survey certification.";
+  const list = $("#geometryQaChecks");
+  list.replaceChildren();
+  const labels = {
+    exporter_validation: "DXF exporter validation",
+    calibration: "Metric calibration",
+    wall_segments: "Wall segments",
+    room_polygons: "Room polygons",
+    measured_certification: "Measured-CAD certification"
+  };
+  (report.checks || []).forEach((check) => {
+    const item = document.createElement("li");
+    item.dataset.status = check.blocking === false ? "info" : check.passed ? "passed" : "review";
+    const title = document.createElement("strong");
+    title.textContent = labels[check.check] || check.check;
+    const detail = document.createElement("span");
+    detail.textContent = check.detail || "";
+    item.append(title, detail);
+    list.append(item);
+  });
+}
+
 function renderGeometryControls() {
   const geometry = state.geometry;
   const wallCount = geometry?.segments?.length || 0;
@@ -1382,6 +1421,14 @@ function renderGeometryControls() {
   const noExportGeometry = wallCount === 0 && roomCount === 0 &&
     openingCount === 0 && dimensionCount === 0;
   $("#exportDxf").disabled = PREVIEW_MODE || noExportGeometry;
+  const geometryQaBundle = buildGeometryExportPayload();
+  const geometryQaSignature = geometryQaBundle ? JSON.stringify(geometryQaBundle.payload) : null;
+  if (state.geometryQaResult && state.geometryQaSignature !== geometryQaSignature) {
+    state.geometryQaResult = null;
+    state.geometryQaSignature = null;
+  }
+  $("#assessGeometry").disabled = PREVIEW_MODE || !geometryQaBundle;
+  renderGeometryQaReport();
   $("#exportDwg").disabled = PREVIEW_MODE || noExportGeometry || !state.dwgAvailable;
   $("#drawWallTool").classList.toggle("active-tool", geometry.mode === "draw_wall");
   $("#drawRoomTool").classList.toggle("active-tool", geometry.mode === "draw_room");
@@ -2037,6 +2084,46 @@ function buildGeometryExportPayload() {
   };
 }
 
+async function assessGeometryExportReadiness() {
+  if (PREVIEW_MODE) return;
+  const bundle = buildGeometryExportPayload();
+  if (!bundle) return;
+  const payload = bundle.payload;
+  const signature = JSON.stringify(payload);
+  const button = $("#assessGeometry");
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const response = await fetch("/api/geometry-qa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.detail || "The geometry check could not be completed.");
+    }
+    const current = buildGeometryExportPayload();
+    if (!current || JSON.stringify(current.payload) !== signature) {
+      state.geometryQaResult = null;
+      state.geometryQaSignature = null;
+      showNotice(
+        "Geometry changed during the check",
+        "The assessment was discarded because the drawing changed while Planline was checking it. Run the check again on the current geometry."
+      );
+      return;
+    }
+    state.geometryQaResult = result;
+    state.geometryQaSignature = signature;
+  } catch (error) {
+    showNotice("Geometry check failed", error.message || "The local API could not assess this project.");
+  } finally {
+    button.textContent = originalText;
+    renderGeometryControls();
+  }
+}
+
 async function exportManualGeometryDxf() {
   const bundle = buildGeometryExportPayload();
   if (!bundle) return;
@@ -2208,6 +2295,7 @@ $("#clearWalls").addEventListener("click", () => {
   $("#reconstructionStatus").textContent = "All wall edges cleared, including any generated draft.";
 });
 $("#exportGeometry").addEventListener("click", exportManualGeometrySvg);
+$("#assessGeometry").addEventListener("click", assessGeometryExportReadiness);
 $("#exportDxf").addEventListener("click", exportManualGeometryDxf);
 $("#exportDwg").addEventListener("click", exportManualGeometryDwg);
 $("#reconstructWalls").addEventListener("click", reconstructWallDraft);
