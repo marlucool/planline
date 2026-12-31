@@ -1476,7 +1476,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
         {"id":"det-003","class_name":"dimension_line","confidence":0.92,"bbox":{"x1":40,"y1":60,"x2":240,"y2":64,"width":200,"height":4},"centre":{"x":140,"y":62}},
         {"id":"det-004","class_name":"dimension_value","confidence":0.91,"bbox":{"x1":110,"y1":25,"x2":170,"y2":45,"width":60,"height":20},"centre":{"x":140,"y":35}},
         {"id":"det-005","class_name":"wall","confidence":0.93,"bbox":{"x1":60,"y1":40,"x2":220,"y2":50,"width":160,"height":10},"centre":{"x":140,"y":45}},
-        {"id":"det-006","class_name":"wall","confidence":0.92,"bbox":{"x1":60,"y1":230,"x2":220,"y2":240,"width":160,"height":10},"centre":{"x":140,"y":235}},
+        {"id":"det-006","class_name":"wall","confidence":0.92,"bbox":{"x1":60,"y1":250,"x2":220,"y2":260,"width":160,"height":10},"centre":{"x":140,"y":255}},
         {"id":"det-007","class_name":"dimension_line","confidence":0.90,"bbox":{"x1":55,"y1":45,"x2":59,"y2":235,"width":4,"height":190},"centre":{"x":57,"y":140}},
         {"id":"det-008","class_name":"dimension_value","confidence":0.89,"bbox":{"x1":15,"y1":110,"x2":40,"y2":170,"width":25,"height":60},"centre":{"x":27.5,"y":140}},
     ]
@@ -1628,26 +1628,56 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
         "status":"preview",
         "geometry_kind":"automatic_unscaled_wall_face_preview",
         "segments":automatic_preview_segments,
-        "junction_candidates":[{
+        "junction_candidates":[
+        {
             "point_px":{"x":60.0,"y":50.0},
             "source_detection_ids":["det-001","det-005"],
             "segment_ids":["auto-preview-wall-0002","auto-preview-wall-0006"],
             "endpoints":[
-                {
-                    "segment_id":"auto-preview-wall-0002",
-                    "endpoint":"start_px",
-                    "original_point_px":{"x":60.0,"y":50.0}
-                },
-                {
-                    "segment_id":"auto-preview-wall-0006",
-                    "endpoint":"start_px",
-                    "original_point_px":{"x":60.0,"y":50.0}
-                }
+                {"segment_id":"auto-preview-wall-0002","endpoint":"start_px","original_point_px":{"x":60.0,"y":50.0}},
+                {"segment_id":"auto-preview-wall-0006","endpoint":"start_px","original_point_px":{"x":60.0,"y":50.0}}
             ],
             "endpoint_count":2,
             "status":"candidate_requires_review",
             "review_status":"pending"
-        }],
+        },
+        {
+            "point_px":{"x":220.0,"y":50.0},
+            "source_detection_ids":["det-002","det-005"],
+            "segment_ids":["auto-preview-wall-0003","auto-preview-wall-0006"],
+            "endpoints":[
+                {"segment_id":"auto-preview-wall-0003","endpoint":"start_px","original_point_px":{"x":220.0,"y":50.0}},
+                {"segment_id":"auto-preview-wall-0006","endpoint":"end_px","original_point_px":{"x":220.0,"y":50.0}}
+            ],
+            "endpoint_count":2,
+            "status":"candidate_requires_review",
+            "review_status":"pending"
+        },
+        {
+            "point_px":{"x":220.0,"y":250.0},
+            "source_detection_ids":["det-002","det-006"],
+            "segment_ids":["auto-preview-wall-0003","auto-preview-wall-0007"],
+            "endpoints":[
+                {"segment_id":"auto-preview-wall-0003","endpoint":"end_px","original_point_px":{"x":220.0,"y":250.0}},
+                {"segment_id":"auto-preview-wall-0007","endpoint":"end_px","original_point_px":{"x":220.0,"y":250.0}}
+            ],
+            "endpoint_count":2,
+            "status":"candidate_requires_review",
+            "review_status":"pending"
+        },
+        {
+            "point_px":{"x":60.0,"y":250.0},
+            "source_detection_ids":["det-001","det-006"],
+            "segment_ids":["auto-preview-wall-0002","auto-preview-wall-0007"],
+            "endpoints":[
+                {"segment_id":"auto-preview-wall-0002","endpoint":"end_px","original_point_px":{"x":60.0,"y":250.0}},
+                {"segment_id":"auto-preview-wall-0007","endpoint":"start_px","original_point_px":{"x":60.0,"y":250.0}}
+            ],
+            "endpoint_count":2,
+            "status":"candidate_requires_review",
+            "review_status":"pending"
+        }
+        ],
         "junction_tolerance_px":2.0,
         "scale":None,
         "measurements":[],
@@ -1958,6 +1988,8 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             )
             assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
             assert page.locator("#exportDxf").is_disabled()
+            assert page.locator("#roomLoopCandidateList button").count() == 1
+            assert "endpoint connection(s) still need review" in page.locator("#roomLoopCandidateList").inner_text()
             preview_join_button = page.locator("#junctionCandidateList button").first
             assert preview_join_button.inner_text() == "Join endpoints"
             preview_join_button.click()
