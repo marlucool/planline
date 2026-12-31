@@ -1062,6 +1062,27 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert all(item["next"] == 9007199254740991 for item in allocation_results)
             assert all(item["allocation"] is None for item in allocation_results)
 
+            # The detected closed-room-loop action must use the same exhausted
+            # ID guard instead of incrementing past JavaScript's safe integer.
+            room_exhaustion = page.evaluate("""() => {
+                const roomCount = state.geometry.rooms.length;
+                state.geometry.nextRoomId = Number.MAX_SAFE_INTEGER;
+                addRoomLoopCandidate({
+                    vertices_px: [
+                        { x: 17, y: 17 }, { x: 27, y: 17 }, { x: 27, y: 27 }
+                    ]
+                });
+                return {
+                    before: roomCount,
+                    after: state.geometry.rooms.length,
+                    counter: state.geometry.nextRoomId,
+                    notice: document.querySelector('#notice b')?.textContent
+                };
+            }""")
+            assert room_exhaustion["after"] == room_exhaustion["before"]
+            assert room_exhaustion["counter"] == 9007199254740991
+            assert room_exhaustion["notice"] == "Geometry ID limit reached"
+
             # Duplicate saved review records must not overwrite the first
             # record mapped to a drawing row.
             duplicate_project = json.loads(json.dumps(project_payload))
