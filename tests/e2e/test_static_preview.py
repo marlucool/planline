@@ -287,11 +287,8 @@ def test_static_preview_starts_at_dashboard_and_keeps_workspaces_available() -> 
                     expect(page.locator("#notice")).to_contain_text("Unsupported Planline project file")
                     page.locator("#projectInput").set_input_files(str(project_file))
                     page.wait_for_function(
-                        "() => ['Project opened', 'Could not open project'].includes(" +
-                        "document.querySelector('#notice b')?.textContent)"
-                    )
-                    assert page.locator("#notice b").inner_text() == "Project opened", (
-                        "Valid manual-only project was rejected: " + page.locator("#notice span").inner_text() + "; file diagnostic=" + json.dumps(page.evaluate("() => window.__planlineProjectFileDiagnostic || null"))
+                        "() => document.querySelector('#projectInput')?.files.length === 0 && " +
+                        "document.querySelector('#notice b')?.textContent === 'Project opened'"
                     )
                     expect(page.locator("#geometryCount")).to_contain_text("1 manual wall")
                     expect(page.locator("#calibrationState")).to_have_text("Applied")
