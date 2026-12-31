@@ -856,6 +856,11 @@
                   }
                 }
               }
+            },
+            "detected_wall_regions": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000
             }
           },
           "allOf": [
