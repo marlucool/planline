@@ -4001,6 +4001,48 @@ function isValidProjectGeometry(project) {
   });
 }
 
+function isValidProjectReview(review, image) {
+  if (!review || typeof review !== "object" || Array.isArray(review) ||
+      !Array.isArray(review.manual_dimension_text_review) ||
+      review.manual_dimension_text_review.length > 4000 ||
+      !image || typeof image !== "object" ||
+      !Number.isFinite(image.width) || !Number.isFinite(image.height) ||
+      image.width < 1 || image.height < 1) return false;
+
+  const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
+    Number.isFinite(point.x) && Number.isFinite(point.y) &&
+    point.x >= 0 && point.y >= 0 &&
+    point.x <= image.width && point.y <= image.height;
+
+  const calibration = review.calibration;
+  if (calibration !== undefined && calibration !== null) {
+    if (typeof calibration !== "object" || Array.isArray(calibration)) return false;
+    if (calibration.points_px !== undefined &&
+        (!Array.isArray(calibration.points_px) || calibration.points_px.length > 2 ||
+         !calibration.points_px.every(inBounds))) return false;
+  }
+
+  for (const entry of review.manual_dimension_text_review) {
+    // Legacy or damaged entries are counted as unmatched during restore;
+    // they must not be allowed to crash the whole project replacement.
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const association = entry.association;
+    if (!association || typeof association !== "object" || Array.isArray(association)) continue;
+    if (association.candidate_lines !== undefined &&
+        (!Array.isArray(association.candidate_lines) ||
+         association.candidate_lines.length > 1000)) return false;
+    for (const candidate of association.candidate_lines || []) {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
+      if (candidate.wall_spans !== undefined &&
+          (!Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000 ||
+           candidate.wall_spans.some((span) =>
+             !span || typeof span !== "object" || Array.isArray(span)
+           ))) return false;
+    }
+  }
+  return true;
+}
+
 async function openProjectFile(file, requestId = ++projectOpenGeneration, preserveHandoff = false) {
   if (!preserveHandoff) discardPendingProjectHandoff();
   if (!file) return false;
@@ -4027,7 +4069,9 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     if (!project.source?.filename || !project.source?.data_base64) validationFailures.push("missing embedded source drawing");
     if (!project.analysis_result?.image || !Array.isArray(project.analysis_result.detections) ||
         !project.analysis_result.preview_data_url) validationFailures.push("missing analysis image, detections or preview");
-    if (!project.review || !Array.isArray(project.review.manual_dimension_text_review)) validationFailures.push("invalid review data");
+    if (!isValidProjectReview(project.review, project.analysis_result?.image)) {
+      validationFailures.push("invalid project review metadata");
+    }
     if (project.analysis_result?.image && !isValidProjectGeometry(project)) validationFailures.push("invalid editable geometry");
     if (project.dimension_constraint_graph !== undefined && !isValidDimensionGraph(project.dimension_constraint_graph)) validationFailures.push("invalid dimension constraint graph");
     if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) validationFailures.push("invalid dimension-network adjustment snapshot");
