@@ -270,9 +270,6 @@ function setFile(file, options = {}) {
   $("#previewImage").onload = null;
   $("#previewImage").onerror = null;
   state.file = file;
-  // A newly selected source invalidates the cached embedded bytes from a
-  // previously opened project. Project restore installs a new cache after
-  // setFile() completes.
   state.projectSourceBase64 = null;
   state.projectSourceFileRef = null;
   document.body.dataset.planlineStage = "selected";
@@ -894,21 +891,126 @@ function junctionEndpointKey(reference) {
 }
 
 function syncReconstructionSegmentCopies() {
-  if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return;
+  const warnings = [];
+  if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return warnings;
   const live = new Map(
     state.geometry.segments
       .filter((segment) => segment.created_by_reconstruction)
       .map((segment) => [segment.id, segment])
   );
-  state.reconstruction.segments = state.reconstruction.segments.map((segment) => {
-    const current = live.get(segment.id);
-    return current ? {
-      ...segment,
-      start_px: { ...current.start_px },
-      end_px: { ...current.end_px }
-    } : segment;
-  });
+  const staleIds = new Set(
+    state.reconstruction.segments
+      .filter((segment) => !live.has(segment.id))
+      .map((segment) => segment.id)
+  );
+
+  if (staleIds.size) {
+    state.reconstruction.junction_candidates = (
+      state.reconstruction.junction_candidates || []
+    ).filter((candidate) => {
+      const references = Array.isArray(candidate.endpoints) ? candidate.endpoints : [];
+      const referencedIds = new Set([
+        ...(Array.isArray(candidate.segment_ids) ? candidate.segment_ids : []),
+        ...references.map((reference) => reference?.segment_id)
+      ]);
+      const touchesDeletedSegment = [...referencedIds].some((id) => staleIds.has(id));
+      if (!touchesDeletedSegment) return true;
+
+      // If a joined pair loses one edge, restore the surviving edge's endpoint
+      // only when it is still at the join coordinate. Never overwrite a later
+      // manual adjustment made after the join.
+      if (candidate.review_status === "joined" &&
+          Number.isFinite(candidate.point_px?.x) &&
+          Number.isFinite(candidate.point_px?.y)) {
+        references.forEach((reference) => {
+          if (!reference || staleIds.has(reference.segment_id) ||
+              !["start_px", "end_px"].includes(reference.endpoint)) return;
+          const segment = live.get(reference.segment_id);
+          const current = segment?.[reference.endpoint];
+          const original = reference.original_point_px;
+          if (!current || !Number.isFinite(original?.x) || !Number.isFinite(original?.y)) return;
+          if (Math.hypot(
+            current.x - candidate.point_px.x,
+            current.y - candidate.point_px.y
+          ) <= 0.05) {
+            const opposite = reference.endpoint === "start_px"
+              ? segment.end_px : segment.start_px;
+            const restoredLength = opposite && Number.isFinite(opposite.x) && Number.isFinite(opposite.y)
+              ? Math.hypot(original.x - opposite.x, original.y - opposite.y)
+              : 0;
+            if (restoredLength >= 3) {
+              segment[reference.endpoint] = { ...original };
+            } else {
+              warnings.push({
+                segment_id: segment.id,
+                endpoint: reference.endpoint,
+                reason: "restore_would_create_short_wall"
+              });
+            }
+          }
+        });
+      }
+      return false;
+    });
+  }
+
+  // A user can drag a joined endpoint after approving it. Convert that join
+  // back into a pending candidate and make the edited positions the new undo
+  // baseline. This keeps the project valid and prevents Undo join overwriting
+  // the user's subsequent geometry edit.
+  for (const candidate of state.reconstruction.junction_candidates || []) {
+    if (candidate.review_status !== "joined" ||
+        !Array.isArray(candidate.endpoints) || candidate.endpoints.length !== 2 ||
+        !Number.isFinite(candidate.point_px?.x) ||
+        !Number.isFinite(candidate.point_px?.y)) continue;
+    const resolved = candidate.endpoints.map((reference) => {
+      const segment = live.get(reference.segment_id);
+      const point = segment?.[reference.endpoint];
+      return { reference, point };
+    });
+    if (resolved.some(({ reference, point }) =>
+      !point || !["start_px", "end_px"].includes(reference.endpoint) ||
+      !Number.isFinite(point.x) || !Number.isFinite(point.y)
+    )) continue;
+    const stillJoined = resolved.every(({ point }) =>
+      Math.hypot(
+        point.x - candidate.point_px.x,
+        point.y - candidate.point_px.y
+      ) <= 0.05
+    );
+    if (!stillJoined) {
+      candidate.review_status = "pending";
+      resolved.forEach(({ reference, point }) => {
+        reference.original_point_px = { ...point };
+      });
+    }
+  }
+
+  state.reconstruction.segments = state.reconstruction.segments
+    .filter((segment) => live.has(segment.id))
+    .map((segment) => {
+      const current = live.get(segment.id);
+      return {
+        ...segment,
+        start_px: { ...current.start_px },
+        end_px: { ...current.end_px }
+      };
+    });
+  return warnings;
 }
+
+function invalidateDimensionNetworkGeometryState() {
+  state.dimensionGraphResult = null;
+  state.dimensionGraphSolvedGeometrySignature = null;
+  state.dimensionGraphAdjustmentUndo = null;
+  const box = $("#dimensionNetworkResult");
+  if (box) {
+    box.replaceChildren();
+    box.classList.add("hidden");
+    box.removeAttribute("data-status");
+  }
+}
+
 
 function junctionCandidateHasConflict(candidate, candidateIndex) {
   const keys = new Set((candidate.endpoints || []).map(junctionEndpointKey));
@@ -1006,30 +1108,57 @@ function applyJunctionCandidate(index) {
   });
   candidate.review_status = "joined";
   syncReconstructionSegmentCopies();
+  invalidateDimensionNetworkGeometryState();
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Wall endpoints joined", "The two reviewed endpoints now share one coordinate. Inspect the connection and undo it if it does not match the drawing.");
 }
 
+
 function undoJunctionCandidate(index) {
   const candidate = state.reconstruction?.junction_candidates?.[index];
   if (!candidate || candidate.review_status !== "joined") return;
-  for (const reference of candidate.endpoints || []) {
+  const references = candidate.endpoints || [];
+  if (references.length !== 2 ||
+      !Number.isFinite(candidate.point_px?.x) ||
+      !Number.isFinite(candidate.point_px?.y)) {
+    showNotice("Could not undo junction", "This saved candidate has no complete endpoint references. Leave the geometry unchanged and inspect it manually.");
+    return;
+  }
+  const resolved = references.map((reference) => {
     const segment = state.geometry.segments.find((item) =>
       item.id === reference.segment_id && item.created_by_reconstruction === true
     );
-    if (!segment || !["start_px", "end_px"].includes(reference.endpoint)) {
-      showNotice("Could not undo junction", "A referenced wall edge is missing. Reopen the source project or regenerate the draft.");
-      return;
-    }
-    segment[reference.endpoint] = { ...reference.original_point_px };
+    const point = segment && ["start_px", "end_px"].includes(reference.endpoint)
+      ? segment[reference.endpoint] : null;
+    return { reference, segment, point };
+  });
+  if (resolved.some(({ reference, segment, point }) =>
+    !segment || !point ||
+    !Number.isFinite(reference.original_point_px?.x) ||
+    !Number.isFinite(reference.original_point_px?.y) ||
+    Math.hypot(
+      point.x - candidate.point_px.x,
+      point.y - candidate.point_px.y
+    ) > 0.05
+  )) {
+    showNotice(
+      "Junction undo is no longer safe",
+      "At least one endpoint has changed since it was joined. No geometry was changed; review the current endpoints and adjust them manually."
+    );
+    return;
   }
+  resolved.forEach(({ reference, segment }) => {
+    segment[reference.endpoint] = { ...reference.original_point_px };
+  });
   candidate.review_status = "pending";
   syncReconstructionSegmentCopies();
+  invalidateDimensionNetworkGeometryState();
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Wall endpoint join undone", "The original endpoint coordinates have been restored.");
 }
+
 
 function getReviewableRoomLoops() {
   const segments = (state.geometry.segments || []).filter((segment) =>
@@ -1796,17 +1925,45 @@ function undoManualWall() {
 
 function deleteSelectedManualWall() {
   if (!state.geometry.selectedId) return;
-  state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== state.geometry.selectedId);
+  const removed = state.geometry.segments.find((segment) => segment.id === state.geometry.selectedId);
+  if (!removed) {
+    state.geometry.selectedId = null;
+    renderGeometryControls();
+    return;
+  }
+  state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== removed.id);
+
+  let reconstructionSyncWarnings = [];
+  if (removed.created_by_reconstruction && state.reconstruction) {
+    // Drop review candidates that refer to the deleted edge and synchronise
+    // the saved reconstruction copy with the geometry still on the canvas.
+    reconstructionSyncWarnings = syncReconstructionSegmentCopies();
+    invalidateDimensionNetworkGeometryState();
+  }
+
   if (!state.geometry.segments.some((segment) => segment.created_by_reconstruction)) {
     state.reconstruction = null;
     $("#reconstructionStatus").textContent = "No generated wall edges remain.";
     $("#reconstructionStatus").dataset.state = "";
     renderCalibrationStatus();
+  } else if (removed.created_by_reconstruction) {
+    $("#reconstructionStatus").textContent =
+      "One detected wall-face edge was removed. " +
+      state.geometry.segments.filter((segment) => segment.created_by_reconstruction).length +
+      " generated edges remain; review the remaining junction candidates.";
+    $("#reconstructionStatus").dataset.state = "warning";
   }
   state.geometry.selectedId = null;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
+  if (reconstructionSyncWarnings.length) {
+    showNotice(
+      "Preserved a valid wall endpoint",
+      "Restoring the original junction would make the surviving wall shorter than three source pixels. The joined endpoint was kept so the saved project remains valid."
+    );
+  }
 }
+
 
 function clearManualWalls() {
   state.geometry.segments = [];
@@ -2396,14 +2553,27 @@ function endWallEndpointDrag(event) {
     if (segment && Math.hypot(segment.end_px.x - segment.start_px.x, segment.end_px.y - segment.start_px.y) < 3) {
       segment[drag.endpoint] = { ...drag.originalPoint };
       showNotice("Wall endpoint not moved", "A wall segment must remain at least three source pixels long.");
+    } else if (segment?.created_by_reconstruction &&
+        Math.hypot(
+          segment[drag.endpoint].x - drag.originalPoint.x,
+          segment[drag.endpoint].y - drag.originalPoint.y
+        ) > 0.05) {
+      syncReconstructionSegmentCopies();
+      invalidateDimensionNetworkGeometryState();
     }
   }
   state.geometry.drag = null;
-  state.geometry.suppressClickPoint = { x: event.clientX, y: event.clientY };
+  // Suppress only the synthetic click at the pointer-up location. A drag that
+  // does not produce a click must not consume the user's next intentional click.
+  state.geometry.suppressClickPoint = {
+    x: Number.isFinite(event.clientX) ? event.clientX : 0,
+    y: Number.isFinite(event.clientY) ? event.clientY : 0
+  };
   state.geometry.suppressClickUntil = performance.now() + 250;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
 }
+
 
 $("#previewImage").addEventListener("pointerdown", beginWallEndpointDrag, true);
 window.addEventListener("pointermove", moveWallEndpointDrag, true);
@@ -3631,30 +3801,12 @@ function exportReviewJson() {
 }
 
 async function encodeFileBase64(file) {
-  if (!(file instanceof Blob)) {
-    throw new TypeError("The source drawing is no longer available as a readable file.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   }
-  // FileReader is more compatible with embedded desktop WebViews than
-  // Blob.arrayBuffer(), and preserves the original bytes without text decoding.
-  const dataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error || new Error("Could not read the source drawing."));
-    reader.onabort = () => reject(new Error("Reading the source drawing was cancelled."));
-    reader.readAsDataURL(file);
-  });
-  if (typeof dataUrl !== "string") {
-    throw new Error("Could not encode the source drawing for this Planline project.");
-  }
-  const separator = dataUrl.indexOf(",");
-  if (separator < 0 || !dataUrl.slice(0, separator).startsWith("data:")) {
-    throw new Error("The source drawing did not produce a valid base64 data URL.");
-  }
-  const payload = dataUrl.slice(separator + 1);
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) {
-    throw new Error("The source drawing produced an invalid base64 payload.");
-  }
-  return payload;
+  return btoa(binary);
 }
 
 function decodeFileBase64(value) {
@@ -4008,17 +4160,11 @@ function isValidProjectGeometry(project) {
   const openings = project.openings ?? [];
   if (!Array.isArray(segments) || !Array.isArray(rooms) || !Array.isArray(openings)) return false;
   if (project.geometry_next_id !== undefined &&
-      (!Number.isSafeInteger(project.geometry_next_id) || project.geometry_next_id < 1)) return false;
+      (!Number.isInteger(project.geometry_next_id) || project.geometry_next_id < 1)) return false;
   if (project.room_next_id !== undefined &&
-      (!Number.isSafeInteger(project.room_next_id) || project.room_next_id < 1)) return false;
+      (!Number.isInteger(project.room_next_id) || project.room_next_id < 1)) return false;
   if (project.opening_next_id !== undefined &&
-      (!Number.isSafeInteger(project.opening_next_id) || project.opening_next_id < 1)) return false;
-  const hasSafeNumericSuffix = (id, prefix) => {
-    const match = new RegExp("^" + prefix + "-([0-9]+)$").exec(id || "");
-    if (!match) return false;
-    const suffix = Number(match[1]);
-    return Number.isSafeInteger(suffix) && suffix >= 1;
-  };
+      (!Number.isInteger(project.opening_next_id) || project.opening_next_id < 1)) return false;
   const ids = new Set();
   const pageIndex = project.analysis_result.source?.page_index ?? 0;
   const inBounds = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y) &&
@@ -4026,7 +4172,7 @@ function isValidProjectGeometry(project) {
     point.x <= project.analysis_result.image.width &&
     point.y <= project.analysis_result.image.height;
   const validSegments = segments.every((segment) => {
-    const manual = segment?.created_by_user === true && hasSafeNumericSuffix(segment.id, "manual-wall");
+    const manual = segment?.created_by_user === true && /^manual-wall-[0-9]{3,}$/.test(segment.id || "");
     const reconstructed = segment?.created_by_reconstruction === true &&
       /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") &&
       typeof segment.source_detection_id === "string" &&
@@ -4042,7 +4188,7 @@ function isValidProjectGeometry(project) {
   });
   if (!validSegments) return false;
   const validRooms = rooms.every((room) => {
-    if (!room || typeof room.id !== "string" || !hasSafeNumericSuffix(room.id, "manual-room") ||
+    if (!room || typeof room.id !== "string" || !/^manual-room-[0-9]{3,}$/.test(room.id) ||
         ids.has(room.id) || room.type !== "room_polygon" || room.created_by_user !== true ||
         !Number.isInteger(room.source_page_index) || room.source_page_index !== pageIndex ||
         !Array.isArray(room.vertices_px) || room.vertices_px.length < 3 ||
@@ -4052,7 +4198,7 @@ function isValidProjectGeometry(project) {
   });
   if (!validRooms) return false;
   return openings.every((opening) => {
-    if (!opening || typeof opening.id !== "string" || !hasSafeNumericSuffix(opening.id, "manual-opening") ||
+    if (!opening || typeof opening.id !== "string" || !/^manual-opening-[0-9]{3,}$/.test(opening.id) ||
         ids.has(opening.id) || opening.type !== "opening_marker" || opening.created_by_user !== true ||
         !["door", "window", "unknown"].includes(opening.opening_type) ||
         !["x", "y"].includes(opening.axis) ||
@@ -4066,6 +4212,295 @@ function isValidProjectGeometry(project) {
     return inBounds(opening.start_px) && inBounds(opening.end_px) &&
       Math.hypot(opening.end_px.x - opening.start_px.x, opening.end_px.y - opening.start_px.y) >= 3;
   });
+}
+
+function isValidEmbeddedProjectSource(source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return false;
+  if (typeof source.filename !== "string" || source.filename.length < 1 ||
+      source.filename.length > 255 || /[\\/\u0000-\u001f\u007f]/.test(source.filename)) return false;
+  if (!Number.isSafeInteger(source.size_bytes) || source.size_bytes < 1 ||
+      source.size_bytes > 25 * 1024 * 1024) return false;
+  if (typeof source.data_base64 !== "string") return false;
+
+  const expectedLength = Math.ceil(source.size_bytes / 3) * 4;
+  if (source.data_base64.length !== expectedLength ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(source.data_base64)) return false;
+  const expectedPadding = (3 - (source.size_bytes % 3)) % 3;
+  const actualPadding = source.data_base64.endsWith("==") ? 2 :
+    source.data_base64.endsWith("=") ? 1 : 0;
+  if (actualPadding !== expectedPadding) return false;
+
+  if (source.mime_type !== undefined &&
+      (typeof source.mime_type !== "string" || source.mime_type.length > 128)) return false;
+  if (source.last_modified !== undefined &&
+      (!Number.isFinite(source.last_modified) || source.last_modified < 0)) return false;
+  return true;
+}
+
+function isSafeProjectImageDataUrl(value, maximumLength) {
+  if (typeof value !== "string" || value.length > maximumLength) return false;
+  const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  return Boolean(match && match[1].length % 4 === 0);
+}
+
+function isValidProjectAnalysisResult(result) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+  const image = result.image;
+  if (!image || typeof image !== "object" || Array.isArray(image) ||
+      !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height) ||
+      image.width < 1 || image.height < 1 ||
+      image.width * image.height > 25_000_000) return false;
+
+  if (!Array.isArray(result.detections) || result.detections.length > 10_000 ||
+      !isSafeProjectImageDataUrl(result.preview_data_url, 35_000_000)) return false;
+
+  const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
+    Number.isFinite(point.x) && Number.isFinite(point.y) &&
+    point.x >= 0 && point.y >= 0 && point.x <= image.width && point.y <= image.height;
+  const validBox = (box) => box && typeof box === "object" && !Array.isArray(box) &&
+    ["x1", "y1", "x2", "y2", "width", "height"].every((key) => Number.isFinite(box[key])) &&
+    box.x1 >= 0 && box.y1 >= 0 && box.x2 > box.x1 && box.y2 > box.y1 &&
+    box.x2 <= image.width && box.y2 <= image.height &&
+    Math.abs(box.width - (box.x2 - box.x1)) <= 1 &&
+    Math.abs(box.height - (box.y2 - box.y1)) <= 1;
+
+  const detectionsById = new Map();
+  for (const detection of result.detections) {
+    if (!detection || typeof detection !== "object" || Array.isArray(detection) ||
+        typeof detection.id !== "string" || !detection.id || detection.id.length > 100 ||
+        detectionsById.has(detection.id) ||
+        typeof detection.class_name !== "string" || !detection.class_name ||
+        detection.class_name.length > 100 ||
+        !Number.isFinite(detection.confidence) || detection.confidence < 0 ||
+        detection.confidence > 1 || !validBox(detection.bbox) ||
+        (detection.centre !== undefined && !inBounds(detection.centre))) {
+      return false;
+    }
+    detectionsById.set(detection.id, detection);
+  }
+
+  const regions = result.dimension_regions === undefined ? [] : result.dimension_regions;
+  if (!Array.isArray(regions) || regions.length > 1000) return false;
+  const regionIds = new Set();
+  let totalCandidates = 0;
+  let totalSpans = 0;
+  for (const region of regions) {
+    if (!region || typeof region !== "object" || Array.isArray(region) ||
+        typeof region.id !== "string" || regionIds.has(region.id) ||
+        detectionsById.get(region.id)?.class_name !== "dimension_value" ||
+        !Number.isFinite(region.confidence) || region.confidence < 0 || region.confidence > 1 ||
+        !validBox(region.bbox)) return false;
+    regionIds.add(region.id);
+
+    if (region.crop_data_url !== undefined && region.crop_data_url !== null &&
+        !isSafeProjectImageDataUrl(region.crop_data_url, 2_000_000)) return false;
+    if (region.crop_bbox !== undefined && region.crop_bbox !== null &&
+        !validBox(region.crop_bbox)) return false;
+
+    const association = region.association;
+    if (association === undefined || association === null) continue;
+    if (typeof association !== "object" || Array.isArray(association)) return false;
+    if (association.candidate_lines !== undefined && association.candidate_lines !== null &&
+        (!Array.isArray(association.candidate_lines) || association.candidate_lines.length > 1000)) {
+      return false;
+    }
+    for (const candidate of association.candidate_lines || []) {
+      totalCandidates += 1;
+      const wallSpans = candidate?.wall_spans || [];
+      if (totalCandidates > 10_000 || !candidate || typeof candidate !== "object" ||
+          Array.isArray(candidate) || typeof candidate.dimension_line_id !== "string" ||
+          detectionsById.get(candidate.dimension_line_id)?.class_name !== "dimension_line" ||
+          !["horizontal", "vertical"].includes(candidate.orientation) ||
+          !Array.isArray(wallSpans) || wallSpans.length > 1000) return false;
+      for (const span of wallSpans) {
+        totalSpans += 1;
+        if (totalSpans > 20_000 || !span || typeof span !== "object" || Array.isArray(span) ||
+            !Array.isArray(span.wall_ids) || span.wall_ids.length !== 2 ||
+            !span.wall_ids.every((id) => typeof id === "string" &&
+              detectionsById.get(id)?.class_name === "wall") ||
+            (span.span_px !== undefined &&
+              (!Number.isFinite(span.span_px) || span.span_px <= 0)) ||
+            (span.score !== undefined &&
+              (!Number.isFinite(span.score) || span.score < 0 || span.score > 1)) ||
+            (span.assignment_score !== undefined &&
+              (!Number.isFinite(span.assignment_score) ||
+               span.assignment_score < 0 || span.assignment_score > 1)) ||
+            (span.globally_assigned !== undefined &&
+              typeof span.globally_assigned !== "boolean") ||
+            (span.globally_assigned_to !== undefined && span.globally_assigned_to !== null &&
+              typeof span.globally_assigned_to !== "string")) return false;
+      }
+    }
+  }
+
+  if (result.notes !== undefined &&
+      (!Array.isArray(result.notes) || result.notes.length > 100 ||
+       !result.notes.every((note) => typeof note === "string" && note.length <= 2000))) return false;
+  if (result.counts !== undefined) {
+    if (!result.counts || typeof result.counts !== "object" || Array.isArray(result.counts) ||
+        !Object.values(result.counts).every((value) =>
+          Number.isSafeInteger(value) && value >= 0
+        )) return false;
+  }
+  if (result.preprocessing !== undefined &&
+      (!result.preprocessing || typeof result.preprocessing !== "object" ||
+       Array.isArray(result.preprocessing))) return false;
+  if (result.source !== undefined && result.source !== null) {
+    if (typeof result.source !== "object" || Array.isArray(result.source)) return false;
+    if (result.source.page_index !== undefined &&
+        (!Number.isSafeInteger(result.source.page_index) || result.source.page_index < 0)) return false;
+    if (result.source.page_count !== undefined &&
+        (!Number.isSafeInteger(result.source.page_count) || result.source.page_count < 1 ||
+         (result.source.page_index !== undefined &&
+          result.source.page_index >= result.source.page_count))) return false;
+  }
+  return true;
+}
+
+function isValidProjectReview(review, image) {
+  const fail = (reason) => {
+    window.__planlineProjectReviewValidationFailure = reason;
+    return false;
+  };
+  window.__planlineProjectReviewValidationFailure = null;
+  if (!review || typeof review !== "object" || Array.isArray(review) ||
+      !Array.isArray(review.manual_dimension_text_review) ||
+      review.manual_dimension_text_review.length > 4000 ||
+      !image || typeof image !== "object" ||
+      !Number.isFinite(image.width) || !Number.isFinite(image.height) ||
+      image.width < 1 || image.height < 1) return fail("review-validation-2");
+
+  const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
+    Number.isFinite(point.x) && Number.isFinite(point.y) &&
+    point.x >= 0 && point.y >= 0 &&
+    point.x <= image.width && point.y <= image.height;
+
+  const calibration = review.calibration;
+  if (calibration !== undefined && calibration !== null) {
+    if (typeof calibration !== "object" || Array.isArray(calibration)) return fail("review-validation-3");
+    if (calibration.points_px !== undefined &&
+        (!Array.isArray(calibration.points_px) || calibration.points_px.length > 2 ||
+         !calibration.points_px.every(inBounds))) return fail("review-validation-4");
+  }
+
+  for (const entry of review.manual_dimension_text_review) {
+    // Legacy non-object records remain unmatched during restore. Validate all
+    // typed nested content before any of it is copied into live form controls.
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (entry.raw_text !== undefined && entry.raw_text !== null &&
+        (typeof entry.raw_text !== "string" || entry.raw_text.length > 256)) return fail("review-validation-5");
+    if (entry.text_style !== undefined &&
+        !["unknown", "printed", "handwritten", "unclear"].includes(entry.text_style)) return fail("review-validation-6");
+    if (entry.verified !== undefined && typeof entry.verified !== "boolean") return fail("review-validation-7");
+    if (entry.unit_assumed !== undefined && typeof entry.unit_assumed !== "boolean") return fail("review-validation-8");
+    if (entry.detector_confidence !== undefined &&
+        (!Number.isFinite(entry.detector_confidence) ||
+         entry.detector_confidence < 0 || entry.detector_confidence > 1)) return fail("review-validation-9");
+    if (entry.parsed_value_mm !== undefined && entry.parsed_value_mm !== null) {
+      if ((typeof entry.parsed_value_mm !== "string" &&
+           typeof entry.parsed_value_mm !== "number") ||
+          String(entry.parsed_value_mm).length > 64 ||
+          !Number.isFinite(Number(entry.parsed_value_mm)) ||
+          Number(entry.parsed_value_mm) <= 0) return fail("review-validation-10");
+    }
+    if (entry.dimension_type !== undefined && entry.dimension_type !== null &&
+        (typeof entry.dimension_type !== "string" || entry.dimension_type.length > 32)) return fail("review-validation-11");
+
+    const detectionId = entry.detection_id;
+    if (detectionId !== undefined &&
+        (typeof detectionId !== "string" || detectionId.length > 100)) return fail("review-validation-12");
+    const suggestion = entry.ocr_suggestion;
+    if (suggestion !== undefined && suggestion !== null) {
+      if (typeof suggestion !== "object" || Array.isArray(suggestion)) return fail("review-validation-13");
+      if (suggestion.detection_id !== undefined &&
+          (typeof suggestion.detection_id !== "string" ||
+           (detectionId && suggestion.detection_id !== detectionId))) return fail("review-validation-14");
+      if (suggestion.text !== undefined &&
+          (typeof suggestion.text !== "string" || suggestion.text.length > 256)) return fail("review-validation-15");
+      // PaddleOCR reports null when no usable recognition score exists.
+      if (suggestion.confidence !== undefined && suggestion.confidence !== null &&
+          (!Number.isFinite(suggestion.confidence) ||
+           suggestion.confidence < 0 || suggestion.confidence > 1)) return fail("review-validation-16");
+    }
+
+    const association = entry.association;
+    if (association === undefined || association === null) continue;
+    if (typeof association !== "object" || Array.isArray(association)) return fail("review-validation-17");
+    if (association.status !== undefined &&
+        (typeof association.status !== "string" || association.status.length > 64)) return fail("review-validation-18");
+    if (association.dimension_line_id !== undefined &&
+        association.dimension_line_id !== null &&
+        (typeof association.dimension_line_id !== "string" ||
+         association.dimension_line_id.length > 100)) return fail("review-validation-19");
+    if (association.wall_ids !== undefined &&
+        (!Array.isArray(association.wall_ids) || association.wall_ids.length > 2 ||
+         !association.wall_ids.every((id) => typeof id === "string" && id.length <= 100))) return fail("review-validation-20");
+    if (association.wall_span_px !== undefined && association.wall_span_px !== null &&
+        (!Number.isFinite(association.wall_span_px) || association.wall_span_px <= 0)) return fail("review-validation-21");
+    if (association.confirmed !== undefined && typeof association.confirmed !== "boolean") return fail("review-validation-22");
+    if (association.candidate_lines !== undefined && association.candidate_lines !== null &&
+        (!Array.isArray(association.candidate_lines) ||
+         association.candidate_lines.length > 1000)) return fail("review-validation-23");
+
+    for (const candidate of association.candidate_lines || []) {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate) ||
+          typeof candidate.dimension_line_id !== "string" ||
+          candidate.dimension_line_id.length > 100 ||
+          !["horizontal", "vertical"].includes(candidate.orientation)) return fail("review-validation-24");
+      for (const scoreName of ["score", "assignment_score"]) {
+        if (candidate[scoreName] !== undefined &&
+            (!Number.isFinite(candidate[scoreName]) ||
+             candidate[scoreName] < 0 || candidate[scoreName] > 1)) return fail("review-validation-25");
+      }
+      if (candidate.wall_span_status !== undefined &&
+          (typeof candidate.wall_span_status !== "string" ||
+           candidate.wall_span_status.length > 64)) return fail("review-validation-26");
+      if (candidate.wall_spans !== undefined && candidate.wall_spans !== null &&
+          (!Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000)) return fail("review-validation-27");
+      for (const span of candidate.wall_spans || []) {
+        if (!span || typeof span !== "object" || Array.isArray(span) ||
+            !Array.isArray(span.wall_ids) || span.wall_ids.length !== 2 ||
+            !span.wall_ids.every((id) => typeof id === "string" && id.length <= 100) ||
+            !["horizontal", "vertical"].includes(span.orientation)) return fail("review-validation-28");
+        if (span.method !== undefined &&
+            (typeof span.method !== "string" || span.method.length > 64)) return fail("review-validation-29");
+        if (span.span_px !== undefined &&
+            (!Number.isFinite(span.span_px) || span.span_px <= 0)) return fail("review-validation-30");
+        for (const scoreName of ["score", "assignment_score"]) {
+          if (span[scoreName] !== undefined &&
+              (!Number.isFinite(span[scoreName]) ||
+               span[scoreName] < 0 || span[scoreName] > 1)) return fail("review-validation-31");
+        }
+        if (span.globally_assigned !== undefined &&
+            typeof span.globally_assigned !== "boolean") return fail("review-validation-32");
+        if (span.globally_assigned_to !== undefined &&
+            span.globally_assigned_to !== null &&
+            (typeof span.globally_assigned_to !== "string" ||
+             span.globally_assigned_to.length > 100)) return fail("review-validation-33");
+        // gap_center_px is a scalar coordinate along the dimension-line axis,
+        // not an {x, y} point. Horizontal spans use image X; vertical spans use Y.
+        const gapAxisLimit = span.orientation === "horizontal" ? image.width : image.height;
+        if (span.gap_center_px !== undefined &&
+            (!Number.isFinite(span.gap_center_px) ||
+             span.gap_center_px < 0 || span.gap_center_px > gapAxisLimit)) {
+          return fail("review-validation-34");
+        }
+        if (span.intervening_wall_count !== undefined &&
+            (!Number.isSafeInteger(span.intervening_wall_count) ||
+             span.intervening_wall_count < 0)) return fail("review-validation-35");
+        // Text/line centre offsets are signed displacement values.
+        for (const offsetName of ["text_center_offset_px", "line_center_offset_px"]) {
+          if (span[offsetName] !== undefined && !Number.isFinite(span[offsetName])) return fail("review-validation-36");
+        }
+        // Residual and perpendicular gaps are magnitudes and cannot be negative.
+        for (const offsetName of ["endpoint_residual_px", "perpendicular_offset_px"]) {
+          if (span[offsetName] !== undefined &&
+              (!Number.isFinite(span[offsetName]) || span[offsetName] < 0)) return fail("review-validation-37");
+        }
+      }
+    }
+  }
+  return true;
 }
 
 async function openProjectFile(file, requestId = ++projectOpenGeneration, preserveHandoff = false) {
@@ -4091,17 +4526,42 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     }
     const validationFailures = [];
     if (project.format !== "planline-project" || project.format_version !== 1) validationFailures.push("unsupported format/version");
-    if (!project.source?.filename || !project.source?.data_base64) validationFailures.push("missing embedded source drawing");
-    if (!project.analysis_result?.image || !Array.isArray(project.analysis_result.detections) ||
-        !project.analysis_result.preview_data_url) validationFailures.push("missing analysis image, detections or preview");
-    if (!project.review || !Array.isArray(project.review.manual_dimension_text_review)) validationFailures.push("invalid review data");
-    if (project.analysis_result?.image && !isValidProjectGeometry(project)) validationFailures.push("invalid editable geometry");
-    if (project.dimension_constraint_graph !== undefined && !isValidDimensionGraph(project.dimension_constraint_graph)) validationFailures.push("invalid dimension constraint graph");
-    if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) validationFailures.push("invalid dimension-network adjustment snapshot");
-    if (project.analysis_result?.image &&
-        !isValidReconstructionState(project.reconstruction, project.geometry, project.analysis_result)) validationFailures.push("invalid reconstruction metadata");
+    if (!project.source?.filename || !project.source?.data_base64) {
+      validationFailures.push("missing embedded source drawing");
+    } else if (!isValidEmbeddedProjectSource(project.source)) {
+      validationFailures.push("invalid embedded source drawing metadata");
+    }
+    const hasAnalysisEnvelope = Boolean(
+      project.analysis_result?.image &&
+      Array.isArray(project.analysis_result.detections) &&
+      project.analysis_result.preview_data_url
+    );
+    const analysisResultValid = hasAnalysisEnvelope &&
+      isValidProjectAnalysisResult(project.analysis_result);
+    if (!hasAnalysisEnvelope) {
+      validationFailures.push("missing analysis image, detections or preview");
+    } else if (!analysisResultValid) {
+      validationFailures.push("invalid project analysis data");
+    }
+    if (!isValidProjectReview(project.review, project.analysis_result?.image)) {
+      validationFailures.push("invalid project review metadata");
+    }
+    if (analysisResultValid && !isValidProjectGeometry(project)) {
+      validationFailures.push("invalid editable geometry");
+    }
+    if (project.dimension_constraint_graph !== undefined &&
+        !isValidDimensionGraph(project.dimension_constraint_graph)) {
+      validationFailures.push("invalid dimension constraint graph");
+    }
+    if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) {
+      validationFailures.push("invalid dimension-network adjustment snapshot");
+    }
+    if (analysisResultValid &&
+        !isValidReconstructionState(project.reconstruction, project.geometry, project.analysis_result)) {
+      validationFailures.push("invalid reconstruction metadata");
+    }
     if (!/\.(png|jpe?g|webp|tiff?|pdf)$/i.test(project.source?.filename || "")) validationFailures.push("unsupported source filename");
-    if (!Number.isInteger(project.source?.size_bytes) || project.source.size_bytes < 1 ||
+    if (!Number.isSafeInteger(project.source?.size_bytes) || project.source.size_bytes < 1 ||
         project.source.size_bytes > 25 * 1024 * 1024) validationFailures.push("invalid source file size");
     if (!Number.isFinite(project.analysis_result?.image?.width) || project.analysis_result.image.width < 1 ||
         !Number.isFinite(project.analysis_result?.image?.height) || project.analysis_result.image.height < 1) validationFailures.push("invalid image dimensions");
@@ -4117,8 +4577,6 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       lastModified: project.source.last_modified || Date.now()
     });
     setFile(sourceFile, { projectSource: true });
-    // Keep the exact validated source bytes with this File object so a later
-    // save does not need to read the reconstructed File a second time.
     state.projectSourceBase64 = project.source.data_base64;
     state.projectSourceFileRef = sourceFile;
     state.result = project.analysis_result;
@@ -4134,17 +4592,11 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
         " generated wall-face edges. Inspect them before exporting."
       : "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
     $("#reconstructionStatus").dataset.state = state.reconstruction ? "warning" : "";
-    state.geometry.nextId = nextProjectIdCounter(
-      project.geometry_next_id, state.geometry.segments, "manual-wall"
-    );
+    state.geometry.nextId = Number.isInteger(project.geometry_next_id) ? project.geometry_next_id : state.geometry.segments.length + 1;
     state.geometry.rooms = Array.isArray(project.rooms) ? project.rooms : [];
-    state.geometry.nextRoomId = nextProjectIdCounter(
-      project.room_next_id, state.geometry.rooms, "manual-room"
-    );
+    state.geometry.nextRoomId = Number.isInteger(project.room_next_id) ? project.room_next_id : state.geometry.rooms.length + 1;
     state.geometry.openings = Array.isArray(project.openings) ? project.openings : [];
-    state.geometry.nextOpeningId = nextProjectIdCounter(
-      project.opening_next_id, state.geometry.openings, "manual-opening"
-    );
+    state.geometry.nextOpeningId = Number.isInteger(project.opening_next_id) ? project.opening_next_id : state.geometry.openings.length + 1;
     restoreDimensionGraphForm(project.dimension_constraint_graph || { nodes: [], constraints: [] });
     if (project.dimension_network_adjustment) {
       const adjustment = project.dimension_network_adjustment;
