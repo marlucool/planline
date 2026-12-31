@@ -1198,12 +1198,18 @@ function renderRoomLoopReview() {
 
 function addRoomLoopCandidate(candidate) {
   if (!candidate || roomLoopAlreadyAdded(candidate)) return;
-  let nextId = Math.max(1, state.geometry.nextRoomId || 1);
-  let id = "manual-room-" + String(nextId).padStart(3, "0");
-  while (state.geometry.rooms.some((room) => room.id === id)) {
-    nextId += 1;
-    id = "manual-room-" + String(nextId).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-room", state.geometry.rooms, state.geometry.nextRoomId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another room ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
   }
+  const id = allocation.id;
+  state.geometry.nextRoomId = allocation.nextCounter;
   state.geometry.rooms.push({
     id,
     type: "room_polygon",
@@ -1211,7 +1217,6 @@ function addRoomLoopCandidate(candidate) {
     created_by_user: true,
     vertices_px: candidate.vertices_px.map((point) => ({ ...point }))
   });
-  state.geometry.nextRoomId = nextId + 1;
   state.geometry.selectedRoomId = id;
   state.geometry.selectedId = null;
   renderGeometryControls();
