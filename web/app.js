@@ -1352,9 +1352,10 @@ function renderGeometryQaReport() {
   $("#geometryQaHeading").textContent = report.export_ready
     ? "Draft export checks passed"
     : "Draft export needs attention";
+  const passedLabel = report.passed_checks + (report.passed_checks === 1 ? " check passed" : " checks passed");
+  const failedLabel = report.failed_checks + (report.failed_checks === 1 ? " check needs review" : " checks need review");
   $("#geometryQaSummary").textContent =
-    report.passed_checks + " checks passed · " + report.failed_checks +
-    " checks not passed. This is a draft-export assessment, not a survey certification.";
+    passedLabel + " · " + failedLabel + ". This is a draft-export assessment, not a survey certification.";
   const list = $("#geometryQaChecks");
   list.replaceChildren();
   const labels = {
