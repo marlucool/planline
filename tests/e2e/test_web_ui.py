@@ -1628,7 +1628,26 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
         "status":"preview",
         "geometry_kind":"automatic_unscaled_wall_face_preview",
         "segments":automatic_preview_segments,
-        "junction_candidates":[],
+        "junction_candidates":[{
+            "point_px":{"x":60.0,"y":50.0},
+            "source_detection_ids":["det-001","det-005"],
+            "segment_ids":["auto-preview-wall-0002","auto-preview-wall-0006"],
+            "endpoints":[
+                {
+                    "segment_id":"auto-preview-wall-0002",
+                    "endpoint":"start_px",
+                    "original_point_px":{"x":60.0,"y":50.0}
+                },
+                {
+                    "segment_id":"auto-preview-wall-0006",
+                    "endpoint":"start_px",
+                    "original_point_px":{"x":60.0,"y":50.0}
+                }
+            ],
+            "endpoint_count":2,
+            "status":"candidate_requires_review",
+            "review_status":"pending"
+        }],
         "junction_tolerance_px":2.0,
         "scale":None,
         "measurements":[],
@@ -1939,6 +1958,12 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             )
             assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
             assert page.locator("#exportDxf").is_disabled()
+            preview_join_button = page.locator("#junctionCandidateList button").first
+            assert preview_join_button.inner_text() == "Join endpoints"
+            preview_join_button.click()
+            assert page.locator("#junctionCandidateList button").first.inner_text() == "Undo join"
+            page.locator("#junctionCandidateList button").first.click()
+            assert page.locator("#junctionCandidateList button").first.inner_text() == "Join endpoints"
 
             rows=page.locator(".dimension-text-item")
             page.locator("#drawingDimensionUnit").select_option("mm")
