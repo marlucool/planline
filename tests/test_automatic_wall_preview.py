@@ -46,6 +46,7 @@ def test_automatic_wall_preview_creates_two_source_pixel_faces_per_axis_aligned_
     assert payload["segments"][0]["source_page_index"] == 2
     assert all(item["created_by_auto_preview"] for item in payload["segments"])
     assert payload["junction_candidates"]
+    assert payload["junction_tolerance_px"] == 5.0
 
     schema = json.loads(
         (Path(__file__).resolve().parents[1] / "schemas" / "planline-project-v1.schema.json").read_text()
