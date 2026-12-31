@@ -3,8 +3,6 @@ from __future__ import annotations
 import importlib
 import socket
 import sys
-import threading
-import time
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
