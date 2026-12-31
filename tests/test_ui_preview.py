@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import shutil
 
@@ -249,6 +250,20 @@ def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path)
     assert 'href="about.html"' in homepage
     assert 'floorplan-digitizer' not in homepage
     assert 'floorplan-digitizer' not in about
+    assert "Windows release v0.1.3" not in about
+    structured_match = re.search(
+        r'<script type="application/ld\\+json">(.*?)</script>',
+        about,
+        re.DOTALL,
+    )
+    assert structured_match
+    structured = json.loads(structured_match.group(1))
+    project_file = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Planline.Setup.csproj"
+    project_text = project_file.read_text(encoding="utf-8")
+    version_match = re.search(r"<Version>\\s*([^<]+?)\\s*</Version>", project_text)
+    assert version_match
+    assert structured["softwareVersion"] == version_match.group(1).strip()
+    assert structured["downloadUrl"] == "https://github.com/marlucool/planline/releases/latest"
 
     sitemap = (output / "sitemap.xml").read_text(encoding="utf-8")
     assert "https://marlucool.github.io/planline/" in sitemap
