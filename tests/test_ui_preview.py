@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 
 import pytest
 from pathlib import Path
@@ -280,19 +281,22 @@ def test_pull_request_preview_noindexes_every_generated_page(tmp_path: Path) -> 
     assert not (output / "robots.txt").exists()
 
 
-def test_older_pull_request_without_about_page_does_not_get_broken_about_link(tmp_path: Path) -> None:
-    original_pages = preview_builder.PAGE_SOURCES
+def test_older_pull_request_without_about_page_does_not_get_broken_about_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_web = Path(__file__).resolve().parents[1] / "web"
+    preview_web = tmp_path / "older-pr-web"
+    shutil.copytree(source_web, preview_web)
+    (preview_web / "about.html").unlink()
+
     pages_without_about = {
-        name: source for name, source in original_pages.items()
+        name: source for name, source in preview_builder.PAGE_SOURCES.items()
         if name != "about.html"
     }
-    output = tmp_path / "older-pr"
-    try:
-        preview_builder.PAGE_SOURCES = pages_without_about
-        build_preview(output, noindex=True)
-    finally:
-        preview_builder.PAGE_SOURCES = original_pages
+    monkeypatch.setattr(preview_builder, "WEB", preview_web)
+    monkeypatch.setattr(preview_builder, "PAGE_SOURCES", pages_without_about)
 
+    output = build_preview(tmp_path / "older-pr", noindex=True)
     homepage = (output / "index.html").read_text(encoding="utf-8")
     assert 'href="about.html">About Planline</a>' not in homepage
 
