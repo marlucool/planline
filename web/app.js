@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const PREVIEW_MODE = window.PLANLINE_PREVIEW === true;
-const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
+const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, projectSaveInProgress: false, projectSaveStatus: "idle", projectSourceBase64: null, projectSourceFileRef: null, reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
 
 // A direct workflow link takes priority over asynchronous demo/API progress updates.
 let workflowNavigationStage = null;
@@ -10,7 +10,7 @@ function updateProjectSaveControl() {
   const button = $("#saveProject");
   if (!button) return;
   const blocked = state.staleDimensionIds.size > 0;
-  button.disabled = !state.file || !state.result || blocked;
+  button.disabled = state.projectSaveInProgress || !state.file || !state.result || blocked;
   button.title = blocked
     ? "Re-interpret and manually verify the affected saved dimensions before saving."
     : state.result
@@ -270,6 +270,8 @@ function setFile(file, options = {}) {
   $("#previewImage").onload = null;
   $("#previewImage").onerror = null;
   state.file = file;
+  state.projectSourceBase64 = null;
+  state.projectSourceFileRef = null;
   document.body.dataset.planlineStage = "selected";
   state.reconstruction = null;
   $("#reconstructionStatus").textContent = "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
@@ -1330,12 +1332,18 @@ function renderRoomLoopReview() {
 
 function addRoomLoopCandidate(candidate) {
   if (!candidate || roomLoopAlreadyAdded(candidate)) return;
-  let nextId = Math.max(1, state.geometry.nextRoomId || 1);
-  let id = "manual-room-" + String(nextId).padStart(3, "0");
-  while (state.geometry.rooms.some((room) => room.id === id)) {
-    nextId += 1;
-    id = "manual-room-" + String(nextId).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-room", state.geometry.rooms, state.geometry.nextRoomId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another room ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
   }
+  const id = allocation.id;
+  state.geometry.nextRoomId = allocation.nextCounter;
   state.geometry.rooms.push({
     id,
     type: "room_polygon",
@@ -1343,7 +1351,6 @@ function addRoomLoopCandidate(candidate) {
     created_by_user: true,
     vertices_px: candidate.vertices_px.map((point) => ({ ...point }))
   });
-  state.geometry.nextRoomId = nextId + 1;
   state.geometry.selectedRoomId = id;
   state.geometry.selectedId = null;
   renderGeometryControls();
@@ -1436,12 +1443,18 @@ function addOpeningCandidate(candidateId, openingType) {
   if (PREVIEW_MODE) return;
   const candidate = state.reconstruction?.opening_candidates?.find((item) => item.id === candidateId);
   if (!candidate || state.geometry.openings.some((item) => item.candidate_id === candidateId)) return;
-  let nextId = Math.max(1, state.geometry.nextOpeningId || 1);
-  let id = "manual-opening-" + String(nextId).padStart(3, "0");
-  while (state.geometry.openings.some((item) => item.id === id)) {
-    nextId += 1;
-    id = "manual-opening-" + String(nextId).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-opening", state.geometry.openings, state.geometry.nextOpeningId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another opening marker ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
   }
+  const id = allocation.id;
+  state.geometry.nextOpeningId = allocation.nextCounter;
   state.geometry.openings.push({
     id,
     type: "opening_marker",
@@ -1456,7 +1469,6 @@ function addOpeningCandidate(candidateId, openingType) {
     created_by_user: true
   });
   candidate.review_status = "added";
-  state.geometry.nextOpeningId = nextId + 1;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Opening marker added", "The heuristic gap was added as a user-classified CAD marker. Check its position and classification before exporting.");
@@ -1663,6 +1675,38 @@ function snapPointToGeometry(point) {
   return { x: nearest.point.x, y: nearest.point.y };
 }
 
+function nextProjectIdCounter(savedCounter, items, prefix) {
+  const exhausted = Number.MAX_SAFE_INTEGER;
+  let next = Number.isSafeInteger(savedCounter) && savedCounter >= 1
+    ? savedCounter
+    : 1;
+  const pattern = new RegExp("^" + prefix + "-([0-9]+)$");
+  for (const item of Array.isArray(items) ? items : []) {
+    const match = pattern.exec(item?.id || "");
+    if (!match) continue;
+    const existing = Number(match[1]);
+    if (!Number.isSafeInteger(existing) || existing < 1 || existing >= exhausted - 1) {
+      next = exhausted;
+      continue;
+    }
+    next = Math.max(next, existing + 1);
+  }
+  return Number.isSafeInteger(next) ? next : exhausted;
+}
+
+function allocateProjectId(prefix, items, savedCounter) {
+  const next = nextProjectIdCounter(savedCounter, items, prefix);
+  // Reserve Number.MAX_SAFE_INTEGER as an exhausted sentinel. This ensures
+  // the saved next-counter remains safe and no future allocation can wrap.
+  if (!Number.isSafeInteger(next) || next < 1 || next >= Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
+  return {
+    id: prefix + "-" + String(next).padStart(3, "0"),
+    nextCounter: next + 1
+  };
+}
+
 function addManualWallPoint(point) {
   if (!point) return;
   point = snapPointToGeometry(point);
@@ -1675,7 +1719,18 @@ function addManualWallPoint(point) {
       $("#geometryStatus").textContent = "That segment is too short. Choose a more distant end point.";
       return;
     }
-    const id = "manual-wall-" + String(state.geometry.nextId++).padStart(3, "0");
+    const allocation = allocateProjectId(
+      "manual-wall", state.geometry.segments, state.geometry.nextId
+    );
+    if (!allocation) {
+      showNotice(
+        "Geometry ID limit reached",
+        "Planline cannot safely allocate another manual wall ID for this project. Save or export the existing work, then start a new project before adding more."
+      );
+      return;
+    }
+    const id = allocation.id;
+    state.geometry.nextId = allocation.nextCounter;
     state.geometry.segments.push({
       id,
       type: "wall_segment",
@@ -1763,7 +1818,18 @@ function finishManualRoom() {
     $("#geometryStatus").textContent = "That room outline is too small. Add more widely spaced corners.";
     return;
   }
-  const id = "manual-room-" + String(state.geometry.nextRoomId++).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-room", state.geometry.rooms, state.geometry.nextRoomId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another room ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
+  }
+  const id = allocation.id;
+  state.geometry.nextRoomId = allocation.nextCounter;
   state.geometry.rooms.push({
     id,
     type: "room_polygon",
@@ -3737,7 +3803,36 @@ function decodeFileBase64(value) {
 }
 
 async function saveProject() {
+  if (state.projectSaveInProgress) return;
+  const button = $("#saveProject");
+  const originalLabel = button?.textContent || "Save project";
+  state.projectSaveInProgress = true;
+  state.projectSaveStatus = "preparing";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Saving…";
+  }
+  try {
+    await saveProjectSnapshot();
+    if (state.projectSaveStatus !== "blocked") state.projectSaveStatus = "saved";
+  } catch (error) {
+    state.projectSaveStatus = "failed";
+    showNotice(
+      "Could not save project",
+      error?.message || "Planline could not package the current drawing. Your open workspace has not been changed."
+    );
+  } finally {
+    state.projectSaveInProgress = false;
+    if (button) {
+      button.textContent = originalLabel;
+      updateProjectSaveControl();
+    }
+  }
+}
+
+async function saveProjectSnapshot() {
   if (state.staleDimensionIds.size) {
+    state.projectSaveStatus = "blocked";
     showNotice(
       "Revalidate saved dimensions before saving",
       "Some cached dimension values could not be confirmed by the current parser. Re-interpret those entries and manually verify them first; the original project file remains unchanged."
@@ -3746,6 +3841,8 @@ async function saveProject() {
   }
   const sourceFile = state.file;
   const sourceResult = state.result;
+  const reusableSourceBase64 = state.projectSourceFileRef === sourceFile
+    ? state.projectSourceBase64 : null;
   if (!sourceFile || !sourceResult) return;
   const review = buildReviewObject();
   if (!review) return;
@@ -3785,19 +3882,33 @@ async function saveProject() {
         : null,
     review
   }));
-  snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  if (typeof reusableSourceBase64 === "string") {
+    // Reuse bytes that were decoded, size-checked and embedded by the
+    // importer. This avoids a second asynchronous read of its reconstructed
+    // File object and guarantees that the original source is preserved.
+    state.projectSaveStatus = "reusing-embedded-source";
+    snapshot.source.data_base64 = reusableSourceBase64;
+  } else {
+    state.projectSaveStatus = "encoding-source";
+    snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  }
+  state.projectSaveStatus = "serializing";
 
   const safeStem = (sourceFile.name || "drawing")
     .replace(/\.[^.]+$/, "")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .slice(0, 60) || "drawing";
-  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/vnd.planline.project+json" });
+  const serializedProject = JSON.stringify(snapshot);
+  const blob = new Blob([serializedProject], { type: "application/vnd.planline.project+json" });
+  state.projectSaveStatus = "creating-download";
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = safeStem + ".planline";
   document.body.append(link);
+  state.projectSaveStatus = "triggering-download";
   link.click();
+  state.projectSaveStatus = "download-clicked";
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   window.PlanlineRecentProjects?.record(safeStem + ".planline", sourceFile.name);
@@ -4452,6 +4563,8 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       lastModified: project.source.last_modified || Date.now()
     });
     setFile(sourceFile, { projectSource: true });
+    state.projectSourceBase64 = project.source.data_base64;
+    state.projectSourceFileRef = sourceFile;
     state.result = project.analysis_result;
     // Keep saving disabled while asynchronous parser revalidation is in flight.
     state.staleDimensionIds = new Set(["project-restore-pending"]);
