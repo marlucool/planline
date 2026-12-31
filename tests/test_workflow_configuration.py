@@ -23,7 +23,7 @@ def test_windows_installer_runs_a_nightly_non_release_smoke_build() -> None:
     event_section = workflow.split("permissions:", 1)[0]
 
     assert 'cron: "45 17 * * *"' in event_section
-    assert not re.search(r"(?m)^  release:\\s*$", event_section)
+    assert not re.search(r"(?m)^  release:\s*$", event_section)
     assert "github.event_name != 'push' || github.ref != 'refs/heads/main' || contains(github.event.head_commit.message, '[release v')" in workflow
     assert "actions/checkout@v7" in workflow
     assert workflow.count("persist-credentials: false") == 2
@@ -38,7 +38,7 @@ def test_release_metadata_is_derived_from_a_strict_semver_tag_or_marker() -> Non
     workflow = (ROOT / ".github" / "workflows" / "windows-installer.yml").read_text(encoding="utf-8")
 
     assert "planline-v(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)" in workflow
-    assert r"\\[release v(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)\\]" in workflow
+    assert r"\[release v(?<version>[0-9]+\.[0-9]+\.[0-9]+)\]" in workflow
     assert "Planline.Setup.csproj" in workflow
     assert "$projectVersion -ne $version" in workflow
     assert "AssemblyVersion" in workflow
