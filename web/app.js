@@ -4235,7 +4235,7 @@ function isValidProjectAnalysisResult(result) {
 function isValidProjectReview(review, image) {
   const fail = (reason) => {
     window.__planlineProjectReviewValidationFailure = reason;
-    return fail("review-validation-1");
+    return false;
   };
   window.__planlineProjectReviewValidationFailure = null;
   if (!review || typeof review !== "object" || Array.isArray(review) ||
