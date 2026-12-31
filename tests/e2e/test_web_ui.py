@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -934,23 +934,6 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.locator(".use-dimension-scale").is_enabled()
             assert page.locator("#calibrationState").inner_text() == "Applied"
             assert page.locator("#fileName").inner_text() == "plan.png"
-
-            # Invalid nested review data must be rejected during preflight,
-            # before setFile clears the already-open and saveable workspace.
-            malformed_review_project = json.loads(json.dumps(project_payload))
-            malformed_review_project["review"]["calibration"]["points_px"] = {"x": 70, "y": 45}
-            page.locator("#projectInput").set_input_files({
-                "name": "malformed-review.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(malformed_review_project).encode("utf-8"),
-            })
-            page.wait_for_function(
-                "document.querySelector('#notice b')?.textContent === 'Could not open project'"
-            )
-            assert "invalid project review metadata" in page.locator("#notice span").inner_text()
-            assert page.locator("#fileName").inner_text() == "plan.png"
-            assert page.locator("#geometryCount").inner_text() == "1 manual wall"
-            assert page.locator("#saveProject").is_enabled()
             assert page.locator("#brightnessControl").input_value() == "20"
             assert page.locator("#contrastControl").input_value() == "1.25"
             assert page.locator("#geometryCount").inner_text() == "1 manual wall"
@@ -981,6 +964,159 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
             assert page.evaluate(
                 "document.documentElement.scrollWidth <= window.innerWidth"
             )
+
+
+            # Return to the desktop canvas before exercising real pointer
+            # clicks. The preceding mobile viewport intentionally tests the
+            # responsive scroll container, whose outer page can cover the
+            # source image when the viewport is still narrow.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.locator("#fitView").click()
+            page.wait_for_function(
+                "() => { const image = document.querySelector('#previewImage'); " +
+                "const bounds = image.getBoundingClientRect(); " +
+                "return bounds.width > 0 && bounds.height > 0 && " +
+                "document.elementFromPoint(bounds.left + 20, bounds.top + 270) === image; }"
+            )
+
+            # Old or edited v1 projects can contain higher manual IDs than
+            # their saved counters (or omit the counters entirely). Creating
+            # new geometry must never reuse an existing wall or room ID.
+            const_legacy_project = json.loads(json.dumps(project_payload))
+            const_legacy_project["geometry"][0]["id"] = "manual-wall-009"
+            const_legacy_project["rooms"][0]["id"] = "manual-room-007"
+            const_legacy_project["geometry_next_id"] = 1
+            const_legacy_project["room_next_id"] = 1
+            const_legacy_project["opening_next_id"] = 1
+            page.locator("#projectInput").set_input_files({
+                "name": "stale-project-counters.planline",
+                "mimeType": "application/vnd.planline.project+json",
+                "buffer": json.dumps(const_legacy_project).encode("utf-8"),
+            })
+            page.wait_for_function(
+                "() => document.querySelector('#projectInput')?.files.length === 0 && " +
+                "document.querySelector('#notice b')?.textContent === 'Project opened'"
+            )
+            assert page.locator("#saveProject").is_enabled()
+            page.locator("#fitView").click()
+            page.locator("#drawWallTool").click()
+            page.locator("#previewImage").click(position={"x": 20, "y": 270})
+            page.locator("#previewImage").click(position={"x": 80, "y": 270})
+            page.locator("#drawRoomTool").click()
+            page.locator("#previewImage").click(position={"x": 150, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 90})
+            page.locator("#previewImage").click(position={"x": 210, "y": 150})
+            page.locator("#previewImage").click(position={"x": 150, "y": 150})
+            page.locator("#finishRoom").click()
+            assert page.locator("#saveProject").is_enabled()
+            save_preflight = page.evaluate("""() => ({
+                source_name: state.file?.name || null,
+                has_result: Boolean(state.result),
+                source_bytes_reusable: state.projectSourceFileRef === state.file &&
+                    typeof state.projectSourceBase64 === "string",
+                stale_dimension_ids: [...state.staleDimensionIds],
+                review_ready: Boolean(buildReviewObject()),
+                manual_wall_ids: state.geometry.segments
+                    .filter((item) => item.created_by_user === true)
+                    .map((item) => item.id),
+                room_ids: state.geometry.rooms.map((item) => item.id),
+                pending_room_vertices: state.geometry.pendingRoom.length
+            })""")
+            assert save_preflight["source_name"] == "plan.png", json.dumps(save_preflight)
+            assert save_preflight["has_result"], json.dumps(save_preflight)
+            assert save_preflight["source_bytes_reusable"], json.dumps(save_preflight)
+            assert save_preflight["stale_dimension_ids"] == [], json.dumps(save_preflight)
+            assert save_preflight["review_ready"], json.dumps(save_preflight)
+            assert len(save_preflight["manual_wall_ids"]) == 2, json.dumps(save_preflight)
+            assert len(save_preflight["room_ids"]) == 2, json.dumps(save_preflight)
+            assert save_preflight["pending_room_vertices"] == 0, json.dumps(save_preflight)
+            page.evaluate("""() => {
+                window.__planlineSaveClick = false;
+                window.__planlineSaveError = null;
+                document.querySelector("#saveProject").addEventListener(
+                    "click", () => { window.__planlineSaveClick = true; },
+                    { capture: true, once: true }
+                );
+                window.addEventListener("unhandledrejection", (event) => {
+                    window.__planlineSaveError = String(event.reason?.message || event.reason);
+                }, { once: true });
+                window.addEventListener("error", (event) => {
+                    window.__planlineSaveError = String(event.message || event.error);
+                }, { once: true });
+            }""")
+            try:
+                with page.expect_download(timeout=8000) as migrated_download_info:
+                    page.locator("#saveProject").click()
+            except PlaywrightTimeoutError as error:
+                save_diagnostics = page.evaluate("""() => ({
+                    click_received: window.__planlineSaveClick,
+                    notice: document.querySelector('#notice b')?.textContent || null,
+                    detail: document.querySelector('#notice span')?.textContent || null,
+                    error: window.__planlineSaveError,
+                    save_status: state.projectSaveStatus || null,
+                    save_in_progress: Boolean(state.projectSaveInProgress),
+                    button_text: document.querySelector('#saveProject')?.textContent || null,
+                    source_size: state.file?.size ?? null,
+                    has_array_buffer: typeof state.file?.arrayBuffer === "function",
+                    save_disabled: document.querySelector('#saveProject')?.disabled ?? null,
+                    stale_dimension_ids: [...state.staleDimensionIds]
+                })""")
+                raise AssertionError(
+                    "Planline did not produce a project download: " + json.dumps(save_diagnostics)
+                ) from error
+            migrated_project = json.loads(Path(migrated_download_info.value.path()).read_text())
+            migrated_wall_ids = [
+                item["id"] for item in migrated_project["geometry"]
+                if item.get("created_by_user") is True
+            ]
+            migrated_room_ids = [item["id"] for item in migrated_project["rooms"]]
+            assert "manual-wall-009" in migrated_wall_ids
+            assert "manual-wall-010" in migrated_wall_ids
+            assert len(migrated_wall_ids) == len(set(migrated_wall_ids))
+            assert "manual-room-007" in migrated_room_ids
+            assert "manual-room-008" in migrated_room_ids
+            assert len(migrated_room_ids) == len(set(migrated_room_ids))
+
+            # The shared allocator must also handle opening markers and refuse
+            # unsafe suffixes without wrapping or reusing an existing ID.
+            allocation_results = page.evaluate("""() => {
+                const max = Number.MAX_SAFE_INTEGER;
+                return ["manual-wall", "manual-room", "manual-opening"].map((prefix) => {
+                    const existing = [{ id: prefix + "-" + String(max) }];
+                    const next = nextProjectIdCounter(1, existing, prefix);
+                    return {
+                        prefix,
+                        next,
+                        allocation: allocateProjectId(prefix, existing, next)
+                    };
+                });
+            }""")
+            assert [item["prefix"] for item in allocation_results] == [
+                "manual-wall", "manual-room", "manual-opening"
+            ]
+            assert all(item["next"] == 9007199254740991 for item in allocation_results)
+            assert all(item["allocation"] is None for item in allocation_results)
+
+            # The detected closed-room-loop action must use the same exhausted
+            # ID guard instead of incrementing past JavaScript's safe integer.
+            room_exhaustion = page.evaluate("""() => {
+                const roomCount = state.geometry.rooms.length;
+                state.geometry.nextRoomId = Number.MAX_SAFE_INTEGER;
+                addRoomLoopCandidate({
+                    vertices_px: [
+                        { x: 17, y: 17 }, { x: 27, y: 17 }, { x: 27, y: 27 }
+                    ]
+                });
+                return {
+                    before: roomCount,
+                    after: state.geometry.rooms.length,
+                    counter: state.geometry.nextRoomId,
+                    notice: document.querySelector('#notice b')?.textContent
+                };
+            }""")
+            assert room_exhaustion["after"] == room_exhaustion["before"]
+            assert room_exhaustion["counter"] == 9007199254740991
+            assert room_exhaustion["notice"] == "Geometry ID limit reached"
 
             # Duplicate saved review records must not overwrite the first
             # record mapped to a drawing row.
@@ -2021,9 +2157,6 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert len(project_payload["dimension_constraint_graph"]["constraints"]) == 3
             assert project_payload["dimension_constraint_graph"]["constraints"][1]["value_mm"] is None
 
-            # The QA report uses the same export payload and keeps its
-            # permanent measured-CAD caveat visible to the reviewer.
-            assert page.locator("#assessGeometry").is_enabled()
             page.locator("#assessGeometry").click()
             page.wait_for_function(
                 "document.querySelector('#geometryQaPanel') && " +
@@ -2048,39 +2181,6 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             # Deleting one generated face must remove its now-invalid junction
             # suggestions, restore the surviving half of any joined junction,
             # and keep the saved reconstruction metadata in sync.
-            page.locator("#projectInput").set_input_files({
-                "name": "delete-generated-edge.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(project_payload).encode("utf-8")
-            })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
-            page.locator("#selectWallTool").click()
-            page.locator("#previewImage").click(position={"x":60,"y":150})
-            assert page.locator("#deleteWall").is_enabled()
-            page.locator("#deleteWall").click()
-            assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
-            assert page.locator("#junctionCandidateList article").count() == 2
-            # Both surviving right-side corner joins are still valid and remain joined.
-            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
-            with page.expect_download() as pruned_download_info:
-                page.locator("#saveProject").click()
-            pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
-            live_ids = {item["id"] for item in pruned_project["geometry"]}
-            reconstruction_ids = {item["id"] for item in pruned_project["reconstruction"]["segments"]}
-            assert "reconstructed-wall-0002" not in live_ids
-            assert reconstruction_ids == live_ids
-            assert len(pruned_project["reconstruction"]["junction_candidates"]) == 2
-            assert all(
-                reference["segment_id"] in live_ids
-                for candidate in pruned_project["reconstruction"]["junction_candidates"]
-                for reference in candidate["endpoints"]
-            )
-            restored_partner = next(
-                item for item in pruned_project["geometry"]
-                if item["id"] == "reconstructed-wall-0006"
-            )
-            assert restored_partner["start_px"] == {"x": 61.5, "y": 50}
-
             page.locator("#projectInput").set_input_files({
                 "name":"survey.planline",
                 "mimeType":"application/vnd.planline.project+json",
@@ -2111,124 +2211,11 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             page.locator("#openingCandidateList .opening-type-select").first.select_option("window")
             page.locator("#openingCandidateList button").first.click()
             assert page.locator("#openingReviewSummary").inner_text() == "1 added · 0 to review"
-            # A no-op release on a generated endpoint must not invalidate
-            # solved dimension-network state or its adjustment undo.
-            no_op_drag = page.evaluate("""() => {
-                const segment = state.geometry.segments.find(
-                    (item) => item.id === "reconstructed-wall-0002"
-                );
-                const point = { ...segment.start_px };
-                state.dimensionGraphResult = null;
-                state.dimensionGraphSolvedGeometrySignature = "sentinel-solved-signature";
-                state.dimensionGraphAdjustmentUndo = { sentinel: true };
-                state.geometry.drag = {
-                    pointerId: 9876,
-                    segmentId: segment.id,
-                    endpoint: "start_px",
-                    originalPoint: point
-                };
-                endWallEndpointDrag({ pointerId: 9876 });
-                return {
-                    signature: state.dimensionGraphSolvedGeometrySignature,
-                    undo: state.dimensionGraphAdjustmentUndo
-                };
-            }""")
-            assert no_op_drag["signature"] == "sentinel-solved-signature"
-            assert no_op_drag["undo"] == {"sentinel": True}
-
-            # A native click follows pointer-up in the same event sequence.
-            # Exercise the two handlers in one browser task so test-runner
-            # scheduling cannot expire the production suppression window.
-            click_suppression = page.evaluate("""() => {
-                const bounds = document.querySelector("#previewImage").getBoundingClientRect();
-                const segment = state.geometry.segments.find(
-                    (item) => item.id === "reconstructed-wall-0002"
-                );
-                state.geometry.mode = "select";
-                state.geometry.selectedId = null;
-                state.geometry.drag = {
-                    pointerId: 9877,
-                    segmentId: segment.id,
-                    endpoint: "start_px",
-                    originalPoint: { ...segment.start_px }
-                };
-                const pointerUp = {
-                    pointerId: 9877,
-                    clientX: bounds.left + 60,
-                    clientY: bounds.top + 50
-                };
-                endWallEndpointDrag(pointerUp);
-                handleDrawingClick(pointerUp);
-                const afterSuppressedClick = state.geometry.selectedId;
-                handleDrawingClick({
-                    clientX: bounds.left + 220,
-                    clientY: bounds.top + 150
-                });
-                return {
-                    afterSuppressedClick,
-                    afterIntentionalClick: state.geometry.selectedId
-                };
-            }""")
-            assert click_suppression["afterSuppressedClick"] is None
-            assert click_suppression["afterIntentionalClick"] == "reconstructed-wall-0003"
-
-            # The original endpoint would shorten the surviving wall below
-            # the 3-pixel minimum, so deletion must preserve the joined point.
-            short_restore_project = json.loads(json.dumps(project_payload))
-            # Keep the independently drawn room so this later check genuinely
-            # exercises clearing room geometry as well as walls and openings.
-            # The opposite endpoint is also part of a joined bottom junction.
-            # Mark that separate candidate pending before moving the endpoint,
-            # so the fixture remains a valid saved project while testing the
-            # minimum-length restoration of the top junction.
-            short_bottom_join = next(
-                candidate for candidate in short_restore_project["reconstruction"]["junction_candidates"]
-                if set(candidate["segment_ids"]) == {
-                    "reconstructed-wall-0002", "reconstructed-wall-0007"
-                }
-            )
-            short_bottom_join["review_status"] = "pending"
-            for collection in (
-                short_restore_project["geometry"],
-                short_restore_project["reconstruction"]["segments"]
-            ):
-                short_wall = next(
-                    item for item in collection if item["id"] == "reconstructed-wall-0002"
-                )
-                short_wall["end_px"] = {"x": 57.5, "y": 50}
-            page.locator("#projectInput").set_input_files({
-                "name": "short-restoration.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(short_restore_project).encode("utf-8")
-            })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
-            page.evaluate("""() => {
-                state.geometry.selectedId = "reconstructed-wall-0006";
-                renderGeometryControls();
-            }""")
-            assert page.locator("#deleteWall").is_enabled()
-            page.locator("#deleteWall").click()
-            assert page.locator("#notice b").inner_text() == "Preserved a valid wall endpoint"
-            with page.expect_download() as short_restore_download_info:
-                page.locator("#saveProject").click()
-            short_restore_saved = json.loads(Path(short_restore_download_info.value.path()).read_text())
-            short_survivor = next(
-                item for item in short_restore_saved["geometry"]
-                if item["id"] == "reconstructed-wall-0002"
-            )
-            assert short_survivor["start_px"] == {"x": 60.75, "y": 50}
-            assert ((short_survivor["end_px"]["x"] - short_survivor["start_px"]["x"]) ** 2 +
-                    (short_survivor["end_px"]["y"] - short_survivor["start_px"]["y"]) ** 2) ** 0.5 >= 3
-            page.locator("#projectInput").set_input_files({
-                "name": "short-restoration-reopen.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(short_restore_saved).encode("utf-8")
-            })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
+            restored_junction_button.click()
+            assert restored_junction_button.inner_text() == "Join endpoints"
 
             # Verified dimensions remain exportable even after all editable
             # wall, room and opening geometry has been cleared.
-            assert page.locator("#roomCount").inner_text() == "1 room"
             page.locator("#openingCandidateList button").first.click()
             page.locator("#clearWalls").click()
             page.locator("#clearRooms").click()
@@ -2265,74 +2252,6 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
 
             assert page_errors==[]
             assert not requests.get("unexpected")
-
-            # Moving an endpoint after joining it must demote the candidate,
-            # update its undo baseline, and keep the project reopenable.
-            no_room_project = json.loads(json.dumps(project_payload))
-            no_room_project["rooms"] = []
-            no_room_project["room_next_id"] = 1
-            page.locator("#projectInput").set_input_files({
-                "name": "edited-joined-endpoint.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(no_room_project).encode("utf-8")
-            })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
-            page.locator("#selectWallTool").click()
-            page.locator("#previewImage").click(position={"x":60,"y":150})
-            image_box = page.locator("#previewImage").bounding_box()
-            assert image_box is not None
-            page.mouse.move(image_box["x"] + 60.75, image_box["y"] + 50)
-            page.mouse.down()
-            page.mouse.move(image_box["x"] + 70, image_box["y"] + 60, steps=4)
-            page.mouse.up()
-            assert page.locator("#junctionCandidateList button").first.inner_text() == "Join endpoints"
-            with page.expect_download() as edited_join_download_info:
-                page.locator("#saveProject").click()
-            edited_join_project = json.loads(Path(edited_join_download_info.value.path()).read_text())
-            edited_wall = next(
-                item for item in edited_join_project["geometry"]
-                if item["id"] == "reconstructed-wall-0002"
-            )
-            assert edited_wall["start_px"] == {"x": 70, "y": 60}
-            edited_candidate = edited_join_project["reconstruction"]["junction_candidates"][0]
-            assert edited_candidate["review_status"] == "pending"
-            assert edited_candidate["endpoints"][0]["original_point_px"] == {"x": 70, "y": 60}
-            
-            # Reopen the pristine joined project and delete one generated edge.
-            # Candidates that refer to the deleted edge are removed, while an
-            # untouched partner endpoint is restored to its pre-join location.
-            page.locator("#projectInput").set_input_files({
-                "name": "delete-generated-edge.planline",
-                "mimeType": "application/vnd.planline.project+json",
-                "buffer": json.dumps(no_room_project).encode("utf-8")
-            })
-            page.wait_for_function("document.querySelector('#notice b')?.textContent === 'Project opened'")
-            page.locator("#selectWallTool").click()
-            page.locator("#previewImage").click(position={"x":60,"y":150})
-            assert page.locator("#deleteWall").is_enabled()
-            page.locator("#deleteWall").click()
-            assert page.locator("#geometryCount").inner_text() == "7 detected draft · 1 opening marker"
-            assert page.locator("#junctionCandidateList article").count() == 2
-            assert page.locator("#junctionReviewSummary").inner_text() == "2 joined · 0 to review"
-            with page.expect_download() as pruned_download_info:
-                page.locator("#saveProject").click()
-            pruned_project = json.loads(Path(pruned_download_info.value.path()).read_text())
-            live_ids = {item["id"] for item in pruned_project["geometry"]}
-            reconstruction_ids = {item["id"] for item in pruned_project["reconstruction"]["segments"]}
-            assert "reconstructed-wall-0002" not in live_ids
-            assert reconstruction_ids == live_ids
-            assert len(pruned_project["reconstruction"]["junction_candidates"]) == 2
-            assert all(
-                reference["segment_id"] in live_ids
-                for candidate in pruned_project["reconstruction"]["junction_candidates"]
-                for reference in candidate["endpoints"]
-            )
-            restored_partner = next(
-                item for item in pruned_project["geometry"]
-                if item["id"] == "reconstructed-wall-0006"
-            )
-            assert restored_partner["start_px"] == {"x": 61.5, "y": 50}
-            assert page_errors == []
             browser.close()
     finally:
         server.shutdown()

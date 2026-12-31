@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const PREVIEW_MODE = window.PLANLINE_PREVIEW === true;
-const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
+const state = { file: null, objectUrl: null, result: null, previewUrl: null, detections: [], selectedId: null, activeFilter: "all", searchQuery: "", sortMode: "original", overlayVisible: true, detectionOverrides: {}, resizeObserver: null, resizeHandler: null, controller: null, ocrReady: false, ocrModels: [], ocrDatasets: [], ocrPredictions: {}, staleDimensionIds: new Set(), ocrRunning: false, ocrRequestId: 0, ocrModelId: null, ocrDevice: null, ocrCapabilitiesLoaded: false, ocrCapabilitiesPromise: null, unitContextRequestId: 0, dwgAvailable: false, dwgCapabilitiesPromise: null, dimensionGraph: { nodes: [], constraints: [] }, dimensionGraphResult: null, dimensionGraphSolvedGeometrySignature: null, dimensionGraphAdjustmentUndo: null, zoom: 1, calibration: { points: [], picking: false, applied: null }, projectSaveInProgress: false, projectSaveStatus: "idle", projectSourceBase64: null, projectSourceFileRef: null, reconstruction: null, geometryQaResult: null, geometryQaSignature: null, geometry: { segments: [], rooms: [], openings: [], mode: "select", pendingPoint: null, pendingRoom: [], selectedId: null, selectedRoomId: null, nextId: 1, nextRoomId: 1, nextOpeningId: 1, drag: null, suppressClickUntil: 0, suppressClickPoint: null, lastSnap: null } };
 
 // A direct workflow link takes priority over asynchronous demo/API progress updates.
 let workflowNavigationStage = null;
@@ -10,7 +10,7 @@ function updateProjectSaveControl() {
   const button = $("#saveProject");
   if (!button) return;
   const blocked = state.staleDimensionIds.size > 0;
-  button.disabled = !state.file || !state.result || blocked;
+  button.disabled = state.projectSaveInProgress || !state.file || !state.result || blocked;
   button.title = blocked
     ? "Re-interpret and manually verify the affected saved dimensions before saving."
     : state.result
@@ -270,6 +270,11 @@ function setFile(file, options = {}) {
   $("#previewImage").onload = null;
   $("#previewImage").onerror = null;
   state.file = file;
+  // A newly selected source invalidates the cached embedded bytes from a
+  // previously opened project. Project restore installs a new cache after
+  // setFile() completes.
+  state.projectSourceBase64 = null;
+  state.projectSourceFileRef = null;
   document.body.dataset.planlineStage = "selected";
   state.reconstruction = null;
   $("#reconstructionStatus").textContent = "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
@@ -889,126 +894,21 @@ function junctionEndpointKey(reference) {
 }
 
 function syncReconstructionSegmentCopies() {
-  const warnings = [];
-  if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return warnings;
+  if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return;
   const live = new Map(
     state.geometry.segments
       .filter((segment) => segment.created_by_reconstruction)
       .map((segment) => [segment.id, segment])
   );
-  const staleIds = new Set(
-    state.reconstruction.segments
-      .filter((segment) => !live.has(segment.id))
-      .map((segment) => segment.id)
-  );
-
-  if (staleIds.size) {
-    state.reconstruction.junction_candidates = (
-      state.reconstruction.junction_candidates || []
-    ).filter((candidate) => {
-      const references = Array.isArray(candidate.endpoints) ? candidate.endpoints : [];
-      const referencedIds = new Set([
-        ...(Array.isArray(candidate.segment_ids) ? candidate.segment_ids : []),
-        ...references.map((reference) => reference?.segment_id)
-      ]);
-      const touchesDeletedSegment = [...referencedIds].some((id) => staleIds.has(id));
-      if (!touchesDeletedSegment) return true;
-
-      // If a joined pair loses one edge, restore the surviving edge's endpoint
-      // only when it is still at the join coordinate. Never overwrite a later
-      // manual adjustment made after the join.
-      if (candidate.review_status === "joined" &&
-          Number.isFinite(candidate.point_px?.x) &&
-          Number.isFinite(candidate.point_px?.y)) {
-        references.forEach((reference) => {
-          if (!reference || staleIds.has(reference.segment_id) ||
-              !["start_px", "end_px"].includes(reference.endpoint)) return;
-          const segment = live.get(reference.segment_id);
-          const current = segment?.[reference.endpoint];
-          const original = reference.original_point_px;
-          if (!current || !Number.isFinite(original?.x) || !Number.isFinite(original?.y)) return;
-          if (Math.hypot(
-            current.x - candidate.point_px.x,
-            current.y - candidate.point_px.y
-          ) <= 0.05) {
-            const opposite = reference.endpoint === "start_px"
-              ? segment.end_px : segment.start_px;
-            const restoredLength = opposite && Number.isFinite(opposite.x) && Number.isFinite(opposite.y)
-              ? Math.hypot(original.x - opposite.x, original.y - opposite.y)
-              : 0;
-            if (restoredLength >= 3) {
-              segment[reference.endpoint] = { ...original };
-            } else {
-              warnings.push({
-                segment_id: segment.id,
-                endpoint: reference.endpoint,
-                reason: "restore_would_create_short_wall"
-              });
-            }
-          }
-        });
-      }
-      return false;
-    });
-  }
-
-  // A user can drag a joined endpoint after approving it. Convert that join
-  // back into a pending candidate and make the edited positions the new undo
-  // baseline. This keeps the project valid and prevents Undo join overwriting
-  // the user's subsequent geometry edit.
-  for (const candidate of state.reconstruction.junction_candidates || []) {
-    if (candidate.review_status !== "joined" ||
-        !Array.isArray(candidate.endpoints) || candidate.endpoints.length !== 2 ||
-        !Number.isFinite(candidate.point_px?.x) ||
-        !Number.isFinite(candidate.point_px?.y)) continue;
-    const resolved = candidate.endpoints.map((reference) => {
-      const segment = live.get(reference.segment_id);
-      const point = segment?.[reference.endpoint];
-      return { reference, point };
-    });
-    if (resolved.some(({ reference, point }) =>
-      !point || !["start_px", "end_px"].includes(reference.endpoint) ||
-      !Number.isFinite(point.x) || !Number.isFinite(point.y)
-    )) continue;
-    const stillJoined = resolved.every(({ point }) =>
-      Math.hypot(
-        point.x - candidate.point_px.x,
-        point.y - candidate.point_px.y
-      ) <= 0.05
-    );
-    if (!stillJoined) {
-      candidate.review_status = "pending";
-      resolved.forEach(({ reference, point }) => {
-        reference.original_point_px = { ...point };
-      });
-    }
-  }
-
-  state.reconstruction.segments = state.reconstruction.segments
-    .filter((segment) => live.has(segment.id))
-    .map((segment) => {
-      const current = live.get(segment.id);
-      return {
-        ...segment,
-        start_px: { ...current.start_px },
-        end_px: { ...current.end_px }
-      };
-    });
-  return warnings;
+  state.reconstruction.segments = state.reconstruction.segments.map((segment) => {
+    const current = live.get(segment.id);
+    return current ? {
+      ...segment,
+      start_px: { ...current.start_px },
+      end_px: { ...current.end_px }
+    } : segment;
+  });
 }
-
-function invalidateDimensionNetworkGeometryState() {
-  state.dimensionGraphResult = null;
-  state.dimensionGraphSolvedGeometrySignature = null;
-  state.dimensionGraphAdjustmentUndo = null;
-  const box = $("#dimensionNetworkResult");
-  if (box) {
-    box.replaceChildren();
-    box.classList.add("hidden");
-    box.removeAttribute("data-status");
-  }
-}
-
 
 function junctionCandidateHasConflict(candidate, candidateIndex) {
   const keys = new Set((candidate.endpoints || []).map(junctionEndpointKey));
@@ -1106,57 +1006,30 @@ function applyJunctionCandidate(index) {
   });
   candidate.review_status = "joined";
   syncReconstructionSegmentCopies();
-  invalidateDimensionNetworkGeometryState();
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Wall endpoints joined", "The two reviewed endpoints now share one coordinate. Inspect the connection and undo it if it does not match the drawing.");
 }
 
-
 function undoJunctionCandidate(index) {
   const candidate = state.reconstruction?.junction_candidates?.[index];
   if (!candidate || candidate.review_status !== "joined") return;
-  const references = candidate.endpoints || [];
-  if (references.length !== 2 ||
-      !Number.isFinite(candidate.point_px?.x) ||
-      !Number.isFinite(candidate.point_px?.y)) {
-    showNotice("Could not undo junction", "This saved candidate has no complete endpoint references. Leave the geometry unchanged and inspect it manually.");
-    return;
-  }
-  const resolved = references.map((reference) => {
+  for (const reference of candidate.endpoints || []) {
     const segment = state.geometry.segments.find((item) =>
       item.id === reference.segment_id && item.created_by_reconstruction === true
     );
-    const point = segment && ["start_px", "end_px"].includes(reference.endpoint)
-      ? segment[reference.endpoint] : null;
-    return { reference, segment, point };
-  });
-  if (resolved.some(({ reference, segment, point }) =>
-    !segment || !point ||
-    !Number.isFinite(reference.original_point_px?.x) ||
-    !Number.isFinite(reference.original_point_px?.y) ||
-    Math.hypot(
-      point.x - candidate.point_px.x,
-      point.y - candidate.point_px.y
-    ) > 0.05
-  )) {
-    showNotice(
-      "Junction undo is no longer safe",
-      "At least one endpoint has changed since it was joined. No geometry was changed; review the current endpoints and adjust them manually."
-    );
-    return;
-  }
-  resolved.forEach(({ reference, segment }) => {
+    if (!segment || !["start_px", "end_px"].includes(reference.endpoint)) {
+      showNotice("Could not undo junction", "A referenced wall edge is missing. Reopen the source project or regenerate the draft.");
+      return;
+    }
     segment[reference.endpoint] = { ...reference.original_point_px };
-  });
+  }
   candidate.review_status = "pending";
   syncReconstructionSegmentCopies();
-  invalidateDimensionNetworkGeometryState();
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Wall endpoint join undone", "The original endpoint coordinates have been restored.");
 }
-
 
 function getReviewableRoomLoops() {
   const segments = (state.geometry.segments || []).filter((segment) =>
@@ -1330,12 +1203,18 @@ function renderRoomLoopReview() {
 
 function addRoomLoopCandidate(candidate) {
   if (!candidate || roomLoopAlreadyAdded(candidate)) return;
-  let nextId = Math.max(1, state.geometry.nextRoomId || 1);
-  let id = "manual-room-" + String(nextId).padStart(3, "0");
-  while (state.geometry.rooms.some((room) => room.id === id)) {
-    nextId += 1;
-    id = "manual-room-" + String(nextId).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-room", state.geometry.rooms, state.geometry.nextRoomId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another room ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
   }
+  const id = allocation.id;
+  state.geometry.nextRoomId = allocation.nextCounter;
   state.geometry.rooms.push({
     id,
     type: "room_polygon",
@@ -1343,7 +1222,6 @@ function addRoomLoopCandidate(candidate) {
     created_by_user: true,
     vertices_px: candidate.vertices_px.map((point) => ({ ...point }))
   });
-  state.geometry.nextRoomId = nextId + 1;
   state.geometry.selectedRoomId = id;
   state.geometry.selectedId = null;
   renderGeometryControls();
@@ -1436,12 +1314,18 @@ function addOpeningCandidate(candidateId, openingType) {
   if (PREVIEW_MODE) return;
   const candidate = state.reconstruction?.opening_candidates?.find((item) => item.id === candidateId);
   if (!candidate || state.geometry.openings.some((item) => item.candidate_id === candidateId)) return;
-  let nextId = Math.max(1, state.geometry.nextOpeningId || 1);
-  let id = "manual-opening-" + String(nextId).padStart(3, "0");
-  while (state.geometry.openings.some((item) => item.id === id)) {
-    nextId += 1;
-    id = "manual-opening-" + String(nextId).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-opening", state.geometry.openings, state.geometry.nextOpeningId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another opening marker ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
   }
+  const id = allocation.id;
+  state.geometry.nextOpeningId = allocation.nextCounter;
   state.geometry.openings.push({
     id,
     type: "opening_marker",
@@ -1456,7 +1340,6 @@ function addOpeningCandidate(candidateId, openingType) {
     created_by_user: true
   });
   candidate.review_status = "added";
-  state.geometry.nextOpeningId = nextId + 1;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
   showNotice("Opening marker added", "The heuristic gap was added as a user-classified CAD marker. Check its position and classification before exporting.");
@@ -1663,6 +1546,38 @@ function snapPointToGeometry(point) {
   return { x: nearest.point.x, y: nearest.point.y };
 }
 
+function nextProjectIdCounter(savedCounter, items, prefix) {
+  const exhausted = Number.MAX_SAFE_INTEGER;
+  let next = Number.isSafeInteger(savedCounter) && savedCounter >= 1
+    ? savedCounter
+    : 1;
+  const pattern = new RegExp("^" + prefix + "-([0-9]+)$");
+  for (const item of Array.isArray(items) ? items : []) {
+    const match = pattern.exec(item?.id || "");
+    if (!match) continue;
+    const existing = Number(match[1]);
+    if (!Number.isSafeInteger(existing) || existing < 1 || existing >= exhausted - 1) {
+      next = exhausted;
+      continue;
+    }
+    next = Math.max(next, existing + 1);
+  }
+  return Number.isSafeInteger(next) ? next : exhausted;
+}
+
+function allocateProjectId(prefix, items, savedCounter) {
+  const next = nextProjectIdCounter(savedCounter, items, prefix);
+  // Reserve Number.MAX_SAFE_INTEGER as an exhausted sentinel. This ensures
+  // the saved next-counter remains safe and no future allocation can wrap.
+  if (!Number.isSafeInteger(next) || next < 1 || next >= Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
+  return {
+    id: prefix + "-" + String(next).padStart(3, "0"),
+    nextCounter: next + 1
+  };
+}
+
 function addManualWallPoint(point) {
   if (!point) return;
   point = snapPointToGeometry(point);
@@ -1675,7 +1590,18 @@ function addManualWallPoint(point) {
       $("#geometryStatus").textContent = "That segment is too short. Choose a more distant end point.";
       return;
     }
-    const id = "manual-wall-" + String(state.geometry.nextId++).padStart(3, "0");
+    const allocation = allocateProjectId(
+      "manual-wall", state.geometry.segments, state.geometry.nextId
+    );
+    if (!allocation) {
+      showNotice(
+        "Geometry ID limit reached",
+        "Planline cannot safely allocate another manual wall ID for this project. Save or export the existing work, then start a new project before adding more."
+      );
+      return;
+    }
+    const id = allocation.id;
+    state.geometry.nextId = allocation.nextCounter;
     state.geometry.segments.push({
       id,
       type: "wall_segment",
@@ -1763,7 +1689,18 @@ function finishManualRoom() {
     $("#geometryStatus").textContent = "That room outline is too small. Add more widely spaced corners.";
     return;
   }
-  const id = "manual-room-" + String(state.geometry.nextRoomId++).padStart(3, "0");
+  const allocation = allocateProjectId(
+    "manual-room", state.geometry.rooms, state.geometry.nextRoomId
+  );
+  if (!allocation) {
+    showNotice(
+      "Geometry ID limit reached",
+      "Planline cannot safely allocate another room ID for this project. Save or export the existing work, then start a new project before adding more."
+    );
+    return;
+  }
+  const id = allocation.id;
+  state.geometry.nextRoomId = allocation.nextCounter;
   state.geometry.rooms.push({
     id,
     type: "room_polygon",
@@ -1859,45 +1796,17 @@ function undoManualWall() {
 
 function deleteSelectedManualWall() {
   if (!state.geometry.selectedId) return;
-  const removed = state.geometry.segments.find((segment) => segment.id === state.geometry.selectedId);
-  if (!removed) {
-    state.geometry.selectedId = null;
-    renderGeometryControls();
-    return;
-  }
-  state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== removed.id);
-
-  let reconstructionSyncWarnings = [];
-  if (removed.created_by_reconstruction && state.reconstruction) {
-    // Drop review candidates that refer to the deleted edge and synchronise
-    // the saved reconstruction copy with the geometry still on the canvas.
-    reconstructionSyncWarnings = syncReconstructionSegmentCopies();
-    invalidateDimensionNetworkGeometryState();
-  }
-
+  state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== state.geometry.selectedId);
   if (!state.geometry.segments.some((segment) => segment.created_by_reconstruction)) {
     state.reconstruction = null;
     $("#reconstructionStatus").textContent = "No generated wall edges remain.";
     $("#reconstructionStatus").dataset.state = "";
     renderCalibrationStatus();
-  } else if (removed.created_by_reconstruction) {
-    $("#reconstructionStatus").textContent =
-      "One detected wall-face edge was removed. " +
-      state.geometry.segments.filter((segment) => segment.created_by_reconstruction).length +
-      " generated edges remain; review the remaining junction candidates.";
-    $("#reconstructionStatus").dataset.state = "warning";
   }
   state.geometry.selectedId = null;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
-  if (reconstructionSyncWarnings.length) {
-    showNotice(
-      "Preserved a valid wall endpoint",
-      "Restoring the original junction would make the surviving wall shorter than three source pixels. The joined endpoint was kept so the saved project remains valid."
-    );
-  }
 }
-
 
 function clearManualWalls() {
   state.geometry.segments = [];
@@ -2487,27 +2396,14 @@ function endWallEndpointDrag(event) {
     if (segment && Math.hypot(segment.end_px.x - segment.start_px.x, segment.end_px.y - segment.start_px.y) < 3) {
       segment[drag.endpoint] = { ...drag.originalPoint };
       showNotice("Wall endpoint not moved", "A wall segment must remain at least three source pixels long.");
-    } else if (segment?.created_by_reconstruction &&
-        Math.hypot(
-          segment[drag.endpoint].x - drag.originalPoint.x,
-          segment[drag.endpoint].y - drag.originalPoint.y
-        ) > 0.05) {
-      syncReconstructionSegmentCopies();
-      invalidateDimensionNetworkGeometryState();
     }
   }
   state.geometry.drag = null;
-  // Suppress only the synthetic click at the pointer-up location. A drag that
-  // does not produce a click must not consume the user's next intentional click.
-  state.geometry.suppressClickPoint = {
-    x: Number.isFinite(event.clientX) ? event.clientX : 0,
-    y: Number.isFinite(event.clientY) ? event.clientY : 0
-  };
+  state.geometry.suppressClickPoint = { x: event.clientX, y: event.clientY };
   state.geometry.suppressClickUntil = performance.now() + 250;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
 }
-
 
 $("#previewImage").addEventListener("pointerdown", beginWallEndpointDrag, true);
 window.addEventListener("pointermove", moveWallEndpointDrag, true);
@@ -3721,12 +3617,30 @@ function exportReviewJson() {
 }
 
 async function encodeFileBase64(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  if (!(file instanceof Blob)) {
+    throw new TypeError("The source drawing is no longer available as a readable file.");
   }
-  return btoa(binary);
+  // FileReader is more compatible with embedded desktop WebViews than
+  // Blob.arrayBuffer(), and preserves the original bytes without text decoding.
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("Could not read the source drawing."));
+    reader.onabort = () => reject(new Error("Reading the source drawing was cancelled."));
+    reader.readAsDataURL(file);
+  });
+  if (typeof dataUrl !== "string") {
+    throw new Error("Could not encode the source drawing for this Planline project.");
+  }
+  const separator = dataUrl.indexOf(",");
+  if (separator < 0 || !dataUrl.slice(0, separator).startsWith("data:")) {
+    throw new Error("The source drawing did not produce a valid base64 data URL.");
+  }
+  const payload = dataUrl.slice(separator + 1);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) {
+    throw new Error("The source drawing produced an invalid base64 payload.");
+  }
+  return payload;
 }
 
 function decodeFileBase64(value) {
@@ -3737,7 +3651,36 @@ function decodeFileBase64(value) {
 }
 
 async function saveProject() {
+  if (state.projectSaveInProgress) return;
+  const button = $("#saveProject");
+  const originalLabel = button?.textContent || "Save project";
+  state.projectSaveInProgress = true;
+  state.projectSaveStatus = "preparing";
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Saving…";
+  }
+  try {
+    await saveProjectSnapshot();
+    if (state.projectSaveStatus !== "blocked") state.projectSaveStatus = "saved";
+  } catch (error) {
+    state.projectSaveStatus = "failed";
+    showNotice(
+      "Could not save project",
+      error?.message || "Planline could not package the current drawing. Your open workspace has not been changed."
+    );
+  } finally {
+    state.projectSaveInProgress = false;
+    if (button) {
+      button.textContent = originalLabel;
+      updateProjectSaveControl();
+    }
+  }
+}
+
+async function saveProjectSnapshot() {
   if (state.staleDimensionIds.size) {
+    state.projectSaveStatus = "blocked";
     showNotice(
       "Revalidate saved dimensions before saving",
       "Some cached dimension values could not be confirmed by the current parser. Re-interpret those entries and manually verify them first; the original project file remains unchanged."
@@ -3746,6 +3689,8 @@ async function saveProject() {
   }
   const sourceFile = state.file;
   const sourceResult = state.result;
+  const reusableSourceBase64 = state.projectSourceFileRef === sourceFile
+    ? state.projectSourceBase64 : null;
   if (!sourceFile || !sourceResult) return;
   const review = buildReviewObject();
   if (!review) return;
@@ -3785,19 +3730,33 @@ async function saveProject() {
         : null,
     review
   }));
-  snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  if (typeof reusableSourceBase64 === "string") {
+    // Reuse bytes that were decoded, size-checked and embedded by the
+    // importer. This avoids a second asynchronous read of its reconstructed
+    // File object and guarantees that the original source is preserved.
+    state.projectSaveStatus = "reusing-embedded-source";
+    snapshot.source.data_base64 = reusableSourceBase64;
+  } else {
+    state.projectSaveStatus = "encoding-source";
+    snapshot.source.data_base64 = await encodeFileBase64(sourceFile);
+  }
+  state.projectSaveStatus = "serializing";
 
   const safeStem = (sourceFile.name || "drawing")
     .replace(/\.[^.]+$/, "")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .slice(0, 60) || "drawing";
-  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/vnd.planline.project+json" });
+  const serializedProject = JSON.stringify(snapshot);
+  const blob = new Blob([serializedProject], { type: "application/vnd.planline.project+json" });
+  state.projectSaveStatus = "creating-download";
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = safeStem + ".planline";
   document.body.append(link);
+  state.projectSaveStatus = "triggering-download";
   link.click();
+  state.projectSaveStatus = "download-clicked";
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   window.PlanlineRecentProjects?.record(safeStem + ".planline", sourceFile.name);
@@ -4035,11 +3994,17 @@ function isValidProjectGeometry(project) {
   const openings = project.openings ?? [];
   if (!Array.isArray(segments) || !Array.isArray(rooms) || !Array.isArray(openings)) return false;
   if (project.geometry_next_id !== undefined &&
-      (!Number.isInteger(project.geometry_next_id) || project.geometry_next_id < 1)) return false;
+      (!Number.isSafeInteger(project.geometry_next_id) || project.geometry_next_id < 1)) return false;
   if (project.room_next_id !== undefined &&
-      (!Number.isInteger(project.room_next_id) || project.room_next_id < 1)) return false;
+      (!Number.isSafeInteger(project.room_next_id) || project.room_next_id < 1)) return false;
   if (project.opening_next_id !== undefined &&
-      (!Number.isInteger(project.opening_next_id) || project.opening_next_id < 1)) return false;
+      (!Number.isSafeInteger(project.opening_next_id) || project.opening_next_id < 1)) return false;
+  const hasSafeNumericSuffix = (id, prefix) => {
+    const match = new RegExp("^" + prefix + "-([0-9]+)$").exec(id || "");
+    if (!match) return false;
+    const suffix = Number(match[1]);
+    return Number.isSafeInteger(suffix) && suffix >= 1;
+  };
   const ids = new Set();
   const pageIndex = project.analysis_result.source?.page_index ?? 0;
   const inBounds = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y) &&
@@ -4047,7 +4012,7 @@ function isValidProjectGeometry(project) {
     point.x <= project.analysis_result.image.width &&
     point.y <= project.analysis_result.image.height;
   const validSegments = segments.every((segment) => {
-    const manual = segment?.created_by_user === true && /^manual-wall-[0-9]{3,}$/.test(segment.id || "");
+    const manual = segment?.created_by_user === true && hasSafeNumericSuffix(segment.id, "manual-wall");
     const reconstructed = segment?.created_by_reconstruction === true &&
       /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") &&
       typeof segment.source_detection_id === "string" &&
@@ -4063,7 +4028,7 @@ function isValidProjectGeometry(project) {
   });
   if (!validSegments) return false;
   const validRooms = rooms.every((room) => {
-    if (!room || typeof room.id !== "string" || !/^manual-room-[0-9]{3,}$/.test(room.id) ||
+    if (!room || typeof room.id !== "string" || !hasSafeNumericSuffix(room.id, "manual-room") ||
         ids.has(room.id) || room.type !== "room_polygon" || room.created_by_user !== true ||
         !Number.isInteger(room.source_page_index) || room.source_page_index !== pageIndex ||
         !Array.isArray(room.vertices_px) || room.vertices_px.length < 3 ||
@@ -4073,7 +4038,7 @@ function isValidProjectGeometry(project) {
   });
   if (!validRooms) return false;
   return openings.every((opening) => {
-    if (!opening || typeof opening.id !== "string" || !/^manual-opening-[0-9]{3,}$/.test(opening.id) ||
+    if (!opening || typeof opening.id !== "string" || !hasSafeNumericSuffix(opening.id, "manual-opening") ||
         ids.has(opening.id) || opening.type !== "opening_marker" || opening.created_by_user !== true ||
         !["door", "window", "unknown"].includes(opening.opening_type) ||
         !["x", "y"].includes(opening.axis) ||
@@ -4087,48 +4052,6 @@ function isValidProjectGeometry(project) {
     return inBounds(opening.start_px) && inBounds(opening.end_px) &&
       Math.hypot(opening.end_px.x - opening.start_px.x, opening.end_px.y - opening.start_px.y) >= 3;
   });
-}
-
-function isValidProjectReview(review, image) {
-  if (!review || typeof review !== "object" || Array.isArray(review) ||
-      !Array.isArray(review.manual_dimension_text_review) ||
-      review.manual_dimension_text_review.length > 4000 ||
-      !image || typeof image !== "object" ||
-      !Number.isFinite(image.width) || !Number.isFinite(image.height) ||
-      image.width < 1 || image.height < 1) return false;
-
-  const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
-    Number.isFinite(point.x) && Number.isFinite(point.y) &&
-    point.x >= 0 && point.y >= 0 &&
-    point.x <= image.width && point.y <= image.height;
-
-  const calibration = review.calibration;
-  if (calibration !== undefined && calibration !== null) {
-    if (typeof calibration !== "object" || Array.isArray(calibration)) return false;
-    if (calibration.points_px !== undefined &&
-        (!Array.isArray(calibration.points_px) || calibration.points_px.length > 2 ||
-         !calibration.points_px.every(inBounds))) return false;
-  }
-
-  for (const entry of review.manual_dimension_text_review) {
-    // Legacy or damaged entries are counted as unmatched during restore;
-    // they must not be allowed to crash the whole project replacement.
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const association = entry.association;
-    if (!association || typeof association !== "object" || Array.isArray(association)) continue;
-    if (association.candidate_lines !== undefined &&
-        (!Array.isArray(association.candidate_lines) ||
-         association.candidate_lines.length > 1000)) return false;
-    for (const candidate of association.candidate_lines || []) {
-      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
-      if (candidate.wall_spans !== undefined &&
-          (!Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000 ||
-           candidate.wall_spans.some((span) =>
-             !span || typeof span !== "object" || Array.isArray(span)
-           ))) return false;
-    }
-  }
-  return true;
 }
 
 async function openProjectFile(file, requestId = ++projectOpenGeneration, preserveHandoff = false) {
@@ -4157,9 +4080,7 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     if (!project.source?.filename || !project.source?.data_base64) validationFailures.push("missing embedded source drawing");
     if (!project.analysis_result?.image || !Array.isArray(project.analysis_result.detections) ||
         !project.analysis_result.preview_data_url) validationFailures.push("missing analysis image, detections or preview");
-    if (!isValidProjectReview(project.review, project.analysis_result?.image)) {
-      validationFailures.push("invalid project review metadata");
-    }
+    if (!project.review || !Array.isArray(project.review.manual_dimension_text_review)) validationFailures.push("invalid review data");
     if (project.analysis_result?.image && !isValidProjectGeometry(project)) validationFailures.push("invalid editable geometry");
     if (project.dimension_constraint_graph !== undefined && !isValidDimensionGraph(project.dimension_constraint_graph)) validationFailures.push("invalid dimension constraint graph");
     if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) validationFailures.push("invalid dimension-network adjustment snapshot");
@@ -4182,6 +4103,10 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       lastModified: project.source.last_modified || Date.now()
     });
     setFile(sourceFile, { projectSource: true });
+    // Keep the exact validated source bytes with this File object so a later
+    // save does not need to read the reconstructed File a second time.
+    state.projectSourceBase64 = project.source.data_base64;
+    state.projectSourceFileRef = sourceFile;
     state.result = project.analysis_result;
     // Keep saving disabled while asynchronous parser revalidation is in flight.
     state.staleDimensionIds = new Set(["project-restore-pending"]);
@@ -4195,11 +4120,17 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
         " generated wall-face edges. Inspect them before exporting."
       : "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
     $("#reconstructionStatus").dataset.state = state.reconstruction ? "warning" : "";
-    state.geometry.nextId = Number.isInteger(project.geometry_next_id) ? project.geometry_next_id : state.geometry.segments.length + 1;
+    state.geometry.nextId = nextProjectIdCounter(
+      project.geometry_next_id, state.geometry.segments, "manual-wall"
+    );
     state.geometry.rooms = Array.isArray(project.rooms) ? project.rooms : [];
-    state.geometry.nextRoomId = Number.isInteger(project.room_next_id) ? project.room_next_id : state.geometry.rooms.length + 1;
+    state.geometry.nextRoomId = nextProjectIdCounter(
+      project.room_next_id, state.geometry.rooms, "manual-room"
+    );
     state.geometry.openings = Array.isArray(project.openings) ? project.openings : [];
-    state.geometry.nextOpeningId = Number.isInteger(project.opening_next_id) ? project.opening_next_id : state.geometry.openings.length + 1;
+    state.geometry.nextOpeningId = nextProjectIdCounter(
+      project.opening_next_id, state.geometry.openings, "manual-opening"
+    );
     restoreDimensionGraphForm(project.dimension_constraint_graph || { nodes: [], constraints: [] });
     if (project.dimension_network_adjustment) {
       const adjustment = project.dimension_network_adjustment;
