@@ -47,6 +47,7 @@ from .association import associate_dimensions
 from .constraints import DimensionChainRequest, validate_dimension_chain
 from .constraint_solver import DimensionConstraintGraphRequest, solve_dimension_constraints
 from .dxf_export import ManualGeometryDXFRequest, export_manual_geometry_dxf
+from .geometry_qa import assess_geometry_quality
 from .dimensions import interpret_dimension_text
 from .detection import detect_regions
 from .dimension_constraints import WallDimensionCheckRequest, compare_wall_dimension
@@ -767,6 +768,14 @@ def reconstruct_wall_draft_endpoint(request: WallReconstructionRequest) -> dict[
         return reconstruct_wall_edges(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/geometry-qa")
+def geometry_quality_endpoint(
+    request: ManualGeometryDXFRequest,
+) -> dict[str, Any]:
+    """Report draft export readiness without changing the supplied geometry."""
+    return assess_geometry_quality(request)
 
 
 @app.post("/api/export-dxf")
