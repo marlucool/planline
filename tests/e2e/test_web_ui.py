@@ -1595,6 +1595,48 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             "endpoint_count": 2, "status": "candidate_requires_review", "review_status": "pending"
         }
     ]
+    automatic_preview_segments = []
+    for wall in (item for item in detections if item["class_name"] == "wall"):
+        box = wall["bbox"]
+        orientation = "horizontal" if box["x2"] - box["x1"] >= (box["y2"] - box["y1"]) * 1.5 else "vertical"
+        if orientation == "horizontal":
+            edges = [
+                ({"x":box["x1"],"y":box["y1"]},{"x":box["x2"],"y":box["y1"]}),
+                ({"x":box["x1"],"y":box["y2"]},{"x":box["x2"],"y":box["y2"]})
+            ]
+        elif orientation == "vertical":
+            edges = [
+                ({"x":box["x1"],"y":box["y1"]},{"x":box["x1"],"y":box["y2"]}),
+                ({"x":box["x2"],"y":box["y1"]},{"x":box["x2"],"y":box["y2"]})
+            ]
+        else:
+            continue
+        for face_index, (start_point, end_point) in enumerate(edges, 1):
+            automatic_preview_segments.append({
+                "id":f"auto-preview-wall-{len(automatic_preview_segments)+1:04d}",
+                "type":"wall_segment",
+                "start_px":start_point,
+                "end_px":end_point,
+                "source_page_index":0,
+                "created_by_auto_preview":True,
+                "source_detection_id":wall["id"],
+                "detector_confidence":wall["confidence"],
+                "wall_orientation":orientation,
+                "wall_face_index":face_index
+            })
+    automatic_preview_payload = {
+        "status":"preview",
+        "geometry_kind":"automatic_unscaled_wall_face_preview",
+        "segments":automatic_preview_segments,
+        "junction_candidates":[],
+        "junction_tolerance_px":2.0,
+        "scale":None,
+        "measurements":[],
+        "skipped_walls":[],
+        "wall_regions_used":4,
+        "detected_wall_regions":4,
+        "warnings":["Provisional source-pixel wall preview; verify dimensions before CAD export."]
+    }
     reconstruction_payload = {
         "status":"draft","geometry_kind":"detected_wall_face_edges",
         "segments":segments,
@@ -1652,7 +1694,8 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                         "status":"ok","detector_weights_present":True,
                         "ocr_available":False,"dimension_association_available":True,
                         "dimension_chain_validation_available":True,
-                        "manual_geometry_available":True,"automatic_geometry_available":False
+                        "manual_geometry_available":True,"automatic_geometry_available":False,
+                        "automatic_wall_preview_available":True
                     })
                 elif path=="/api/ocr/status":
                     route.fulfill(json={
@@ -1675,6 +1718,9 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                         "dimension_regions":dimension_regions,
                         "preview_data_url":preview_url,"notes":[]
                     })
+                elif path=="/api/automatic-wall-preview":
+                    requests["automatic_preview"]=json.loads(request.post_data or "{}")
+                    route.fulfill(json=automatic_preview_payload)
                 elif path=="/api/interpret-dimension":
                     interpretation_request=json.loads(request.post_data or "{}")
                     text_value=interpretation_request.get("text","")
@@ -1860,6 +1906,10 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             page.locator("#analyzeButton").click()
             page.wait_for_function("document.querySelector('#resultStatus')?.textContent === 'DETECTION COMPLETE'")
             assert page.locator(".dimension-text-item").count()==2
+            assert requests["automatic_preview"]["source_width"] == 400
+            assert len(automatic_preview_payload["segments"]) == 8
+            assert page.locator("#geometryCount").inner_text() == "8 automatic preview edges"
+            assert page.locator("#exportDxf").is_disabled()
 
             rows=page.locator(".dimension-text-item")
             page.locator("#drawingDimensionUnit").select_option("mm")
@@ -1918,7 +1968,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert requests["reconstruction"]["default_unit"] == "mm"
             assert requests["reconstruction"]["dimensions"][0]["raw_text"] == "4000"
             assert requests["reconstruction"]["dimensions"][1]["raw_text"] == "3000"
-            assert page.locator("#geometryCount").inner_text().endswith("8 detected draft")
+            assert page.locator("#geometryCount").inner_text().endswith("8 dimension-scaled draft edges")
             assert page.locator("#undoWall").is_disabled()
 
             # Save the unadjusted draft as a baseline, then solve a fully
@@ -2191,7 +2241,7 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "() => document.querySelector('#reconstructionStatus')?.textContent.startsWith('Restored 8 generated wall-face edges') || !document.querySelector('#notice')?.classList.contains('hidden')"
             )
             assert page.locator("#reconstructionStatus").inner_text().startswith("Restored 8 generated wall-face edges"), page.locator("#notice span").inner_text()
-            assert page.locator("#geometryCount").inner_text() == "8 detected draft · 1 opening marker"
+            assert page.locator("#geometryCount").inner_text() == "8 dimension-scaled draft edges · 1 opening marker"
             assert page.locator("#drawingDimensionUnit").input_value() == "mm"
             assert all(rows.nth(index).get_attribute("data-dimension-unit-assumed") == "true" for index in range(2))
             assert "Restored 8 generated wall-face edges" in page.locator("#reconstructionStatus").inner_text()
