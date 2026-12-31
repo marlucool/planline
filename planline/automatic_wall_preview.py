@@ -8,6 +8,7 @@ replace this preview once reviewed measurements are available.
 from __future__ import annotations
 
 import math
+from statistics import median
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -60,10 +61,15 @@ def create_automatic_wall_preview(
     ]
     segments: list[dict[str, Any]] = []
     skipped_walls: list[dict[str, str]] = []
+    detected_wall_thicknesses: list[float] = []
 
     for wall in wall_detections:
         rect = _rect(wall)
         orientation = _axis(rect)
+        if orientation == "horizontal":
+            detected_wall_thicknesses.append(float(rect["height"]))
+        elif orientation == "vertical":
+            detected_wall_thicknesses.append(float(rect["width"]))
         if orientation is None:
             skipped_walls.append({
                 "detection_id": wall.id,
@@ -102,7 +108,15 @@ def create_automatic_wall_preview(
                 "wall_face_index": face_index,
             })
 
-    junction_candidates = _junction_candidates(segments)
+    # Bounding-box edges from adjoining wall regions rarely land on the
+    # exact same pixel. Estimate a conservative snap-review radius from the
+    # detected wall thickness, bounded so dense plans do not create huge
+    # numbers of unrelated endpoint suggestions. These remain review-only.
+    junction_tolerance_px = (
+        round(max(2.0, min(10.0, median(detected_wall_thicknesses) * 0.5)), 2)
+        if detected_wall_thicknesses else 2.0
+    )
+    junction_candidates = _junction_candidates(segments, tolerance_px=junction_tolerance_px)
     warnings = [
         "This is an automatic, unscaled first-pass wall preview in source-image pixels.",
         "Each axis-aligned detected wall bounding box becomes two parallel face edges; the boxes are proposals, not measured wall boundaries.",
@@ -114,7 +128,7 @@ def create_automatic_wall_preview(
         "geometry_kind": "automatic_unscaled_wall_face_preview",
         "segments": segments,
         "junction_candidates": junction_candidates,
-        "junction_tolerance_px": 2.0,
+        "junction_tolerance_px": junction_tolerance_px,
         "scale": None,
         "measurements": [],
         "skipped_dimensions": [],
