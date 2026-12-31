@@ -50,6 +50,7 @@ from .dxf_export import ManualGeometryDXFRequest, export_manual_geometry_dxf
 from .geometry_qa import assess_geometry_quality
 from .dimensions import interpret_dimension_text
 from .detection import detect_regions
+from .dewarp import assess_skew, correct_skew
 from .dimension_constraints import WallDimensionCheckRequest, compare_wall_dimension
 from .documentation import (
     discover_documents,
@@ -873,6 +874,7 @@ async def analyze_drawing(
     page_index: int = Form(0),
     brightness: float = Form(0.0),
     contrast: float = Form(1.0),
+    deskew: bool = Form(False),
 ) -> dict[str, Any]:
     """Detect candidate regions after multipart parsing and bounded in-memory decoding."""
     if not math.isfinite(confidence_threshold) or not 0.0 < confidence_threshold <= 1.0:
@@ -922,6 +924,32 @@ async def analyze_drawing(
         brightness=brightness,
         contrast=contrast,
     )
+
+    deskew_result: dict[str, Any] | None = None
+    if deskew:
+        input_height, input_width = processed_image.shape[:2]
+        deskew_result = await run_in_threadpool(assess_skew, processed_image)
+        deskew_result.update({
+            "requested": True,
+            "applied": False,
+            "input_width": int(input_width),
+            "input_height": int(input_height),
+        })
+        if deskew_result.get("correction_available") is True:
+            try:
+                processed_image = await run_in_threadpool(
+                    correct_skew,
+                    processed_image,
+                    float(deskew_result["skew_degrees"]),
+                )
+                deskew_result["applied"] = True
+            except ValueError as exc:
+                # Keep analysis available when a correction would exceed the
+                # safe canvas limit; the original raster remains untouched.
+                deskew_result["reason"] = str(exc)
+        output_height, output_width = processed_image.shape[:2]
+        deskew_result["output_width"] = int(output_width)
+        deskew_result["output_height"] = int(output_height)
 
     try:
         detections, inference_info = await run_in_threadpool(
@@ -975,6 +1003,17 @@ async def analyze_drawing(
         "DXF export includes only editable wall, room and opening geometry plus explicitly reviewed dimension annotations; raw detections and OCR suggestions are never exported.",
         "The bundled detector was trained on a small dataset of simplified plans; review all detections.",
     ]
+    if deskew_result is not None:
+        if deskew_result["applied"]:
+            notes.append(
+                f"A conservative {deskew_result['skew_degrees']:.2f}° scan rotation was applied before detection. "
+                "The original upload remains embedded in the project; corrected-raster coordinates are used for review and geometry."
+            )
+        else:
+            notes.append(
+                "The requested skew correction was not applied: "
+                + str(deskew_result.get("reason") or "no safe correction was available.")
+            )
     if inference_info["strategy"] == "overlapping_tiles":
         notes.append(
             f"Large drawing analysed in {inference_info['tile_count']} overlapping high-resolution tiles. "
@@ -1000,7 +1039,12 @@ async def analyze_drawing(
         "filename": Path(filename).name,
         "source": source_info,
         "image": {"width": width, "height": height},
-        "preprocessing": {"brightness": brightness, "contrast": contrast, "method": "linear_intensity_only"},
+        "preprocessing": {
+            "brightness": brightness,
+            "contrast": contrast,
+            "method": "linear_intensity_only",
+            **({"deskew": deskew_result} if deskew_result is not None else {}),
+        },
         "preview_data_url": preview_data_url,
         "counts": counts,
         "confidence_threshold": confidence_threshold,
