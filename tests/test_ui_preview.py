@@ -260,7 +260,7 @@ def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path)
     structured = json.loads(structured_match.group(1))
     project_file = Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Planline.Setup.csproj"
     project_text = project_file.read_text(encoding="utf-8")
-    version_match = re.search(r"<Version>\\s*([^<]+?)\\s*</Version>", project_text)
+    version_match = re.search(r"<Version>\s*([^<]+?)\s*</Version>", project_text)
     assert version_match
     assert structured["softwareVersion"] == version_match.group(1).strip()
     assert structured["downloadUrl"] == "https://github.com/marlucool/planline/releases/latest"
