@@ -2302,3 +2302,18 @@ body{overflow-x:clip}
 
 .dwg-status{display:block;margin:8px 0 14px;color:var(--muted);font-size:12px;line-height:1.5}
 .dwg-status a{margin-left:6px;color:var(--accent);text-decoration:underline}
+
+
+/* Explicit draft-export QA; never implies survey or construction certification. */
+.geometry-qa-panel{margin:12px 0 16px;padding:14px 15px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+.geometry-qa-panel>strong{display:block;font:600 12px Manrope;color:var(--ink)}
+.geometry-qa-panel>p{margin:6px 0 10px;color:var(--muted);font:10px/1.5 'DM Mono'}
+.geometry-qa-panel ul{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.geometry-qa-panel li{display:grid;grid-template-columns:minmax(115px, .34fr) minmax(0,1fr);gap:10px;padding:8px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.geometry-qa-panel li strong{font:600 10px 'DM Sans';color:var(--ink)}
+.geometry-qa-panel li span{font:10px/1.5 'DM Sans';color:var(--muted)}
+.geometry-qa-panel li[data-status=passed]{border-left:3px solid var(--green)}
+.geometry-qa-panel li[data-status=review]{border-left:3px solid var(--amber)}
+@media(max-width:520px){.geometry-qa-panel li{grid-template-columns:1fr;gap:3px}}
+
+.geometry-qa-panel li[data-status=info]{border-left:3px solid var(--line)}
