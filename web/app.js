@@ -897,7 +897,7 @@ function syncReconstructionSegmentCopies() {
   if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return;
   const live = new Map(
     state.geometry.segments
-      .filter((segment) => segment.created_by_reconstruction)
+      .filter((segment) => segment.created_by_reconstruction || segment.created_by_auto_preview)
       .map((segment) => [segment.id, segment])
   );
   state.reconstruction.segments = state.reconstruction.segments.map((segment) => {
@@ -1033,7 +1033,7 @@ function undoJunctionCandidate(index) {
 
 function getReviewableRoomLoops() {
   const segments = (state.geometry.segments || []).filter((segment) =>
-    segment.created_by_reconstruction === true
+    segment.created_by_reconstruction === true || segment.created_by_auto_preview === true
   );
   const candidates = (state.reconstruction?.junction_candidates || [])
     .filter((candidate) => candidate.review_status === "joined" &&
