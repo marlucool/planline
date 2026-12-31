@@ -144,6 +144,133 @@ def test_analyse_returns_regions_without_fabricating_ocr(monkeypatch) -> None:
     assert any("DXF export includes only editable wall" in note for note in payload["notes"])
 
 
+
+
+def test_deskew_control_is_opt_in_and_submitted_with_analysis() -> None:
+    drawing_html = (api.WEB_DIR / "index.html").read_text(encoding="utf-8")
+    drawing_js = (api.WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert '<input id="deskewControl" type="checkbox">' in drawing_html
+    assert 'id="deskewStatus"' in drawing_html
+    assert 'form.append("deskew", String($("#deskewControl").checked));' in drawing_js
+
+
+def test_analyse_applies_opt_in_skew_correction_before_detection(monkeypatch) -> None:
+    observed: dict[str, object] = {}
+
+    def estimate(_image):
+        return {
+            "skew_degrees": 2.5,
+            "correction_available": True,
+            "correction_limit_degrees": 15.0,
+            "reason": "A conservative rotation correction is available for review.",
+            "note": "Skew remains unverified.",
+        }
+
+    def correct(image, angle):
+        observed["correction_angle"] = angle
+        return np.pad(image, ((0, 7), (0, 11), (0, 0)), constant_values=255)
+
+    def detect(image, _threshold):
+        observed["detector_shape"] = image.shape
+        return [], {"strategy": "single_pass", "tile_count": 1}
+
+    monkeypatch.setattr(api, "assess_skew", estimate)
+    monkeypatch.setattr(api, "correct_skew", correct)
+    monkeypatch.setattr(api, "_detect_regions_serialized", detect)
+
+    response = TestClient(api.app).post(
+        "/api/analyze",
+        data={"deskew": "true"},
+        files={"file": ("plan.png", image_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert observed["correction_angle"] == pytest.approx(2.5)
+    assert observed["detector_shape"] == (167, 251, 3)
+    assert payload["image"] == {"width": 251, "height": 167}
+    skew = payload["preprocessing"]["deskew"]
+    assert skew["requested"] is True
+    assert skew["applied"] is True
+    assert skew["skew_degrees"] == pytest.approx(2.5)
+    assert skew["input_width"] == 240
+    assert skew["input_height"] == 160
+    assert skew["output_width"] == 251
+    assert skew["output_height"] == 167
+    assert any("corrected-raster coordinates" in note for note in payload["notes"])
+
+
+def test_analyse_keeps_original_raster_when_skew_is_outside_safe_limit(monkeypatch) -> None:
+    observed: dict[str, object] = {}
+
+    def estimate(_image):
+        return {
+            "skew_degrees": 22.0,
+            "correction_available": False,
+            "correction_limit_degrees": 15.0,
+            "reason": "The estimated skew exceeds the 15° safe correction limit.",
+            "note": "Skew remains unverified.",
+        }
+
+    def unexpected_correction(*_args):
+        pytest.fail("An unsafe skew must not be corrected.")
+
+    def detect(image, _threshold):
+        observed["detector_shape"] = image.shape
+        return [], {"strategy": "single_pass", "tile_count": 1}
+
+    monkeypatch.setattr(api, "assess_skew", estimate)
+    monkeypatch.setattr(api, "correct_skew", unexpected_correction)
+    monkeypatch.setattr(api, "_detect_regions_serialized", detect)
+
+    response = TestClient(api.app).post(
+        "/api/analyze",
+        data={"deskew": "true"},
+        files={"file": ("plan.png", image_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert observed["detector_shape"] == (160, 240, 3)
+    assert payload["image"] == {"width": 240, "height": 160}
+    assert payload["preprocessing"]["deskew"]["applied"] is False
+    assert "exceeds the 15° safe correction limit" in payload["preprocessing"]["deskew"]["reason"]
+    assert any("was not applied" in note for note in payload["notes"])
+
+
+def test_analyse_reports_but_does_not_apply_correction_that_exceeds_pixel_budget(monkeypatch) -> None:
+    def estimate(_image):
+        return {
+            "skew_degrees": 4.0,
+            "correction_available": True,
+            "correction_limit_degrees": 15.0,
+            "reason": "A conservative rotation correction is available for review.",
+            "note": "Skew remains unverified.",
+        }
+
+    def rejected_correction(_image, _angle):
+        raise ValueError("The corrected image would exceed Planline's 25-megapixel limit.")
+
+    monkeypatch.setattr(api, "assess_skew", estimate)
+    monkeypatch.setattr(api, "correct_skew", rejected_correction)
+    monkeypatch.setattr(
+        api,
+        "_detect_regions_serialized",
+        lambda image, _threshold: ([], {"strategy": "single_pass", "tile_count": 1}),
+    )
+
+    response = TestClient(api.app).post(
+        "/api/analyze",
+        data={"deskew": "true"},
+        files={"file": ("plan.png", image_bytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["image"] == {"width": 240, "height": 160}
+    assert payload["preprocessing"]["deskew"]["applied"] is False
+    assert "25-megapixel limit" in payload["preprocessing"]["deskew"]["reason"]
+
 def make_pdf_bytes() -> bytes:
     import fitz
 

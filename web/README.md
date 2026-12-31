@@ -24,6 +24,8 @@ Open http://127.0.0.1:8000. The default bind address is loopback-only. To make t
 ## Current workflow
 
 1. Select a PNG, JPG, WEBP, TIFF or PDF file (maximum 25 MB).
+
+   Optional: enable **Correct slight scan rotation** under Advanced image options to estimate and correct a near-axis skew of up to 15° before detection. Planline applies the correction only when it is within the safe bounds, preserves the original upload, and records the corrected raster dimensions and angle in project preprocessing metadata. Review the transformed drawing before measuring or exporting. This is rotation correction, not perspective or page-warp correction.
 2. The browser uploads the source to `POST /api/analyze`.
 3. The API decodes the image or rasterises the explicitly selected PDF page in memory, then runs the repository's `yolo_floorplan.pt` detector.
 4. The API returns source pixel dimensions, class counts, candidate bounding boxes, detector scores and a reduced preview.

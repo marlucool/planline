@@ -16,6 +16,7 @@ The active application is served from the `web/` directory by the local FastAPI 
 | --- | --- |
 | Workspace UI | Dashboard, drawing workspace, OCR Studio, settings, documentation and architecture pages; shared navigation and dark-first theme |
 | Input | PNG, JPG, WEBP, TIFF and PDF; explicit multi-page PDF page selection; bounded upload and decoded-image dimensions |
+| Scan preparation | Opt-in conservative near-axis rotation correction up to 15°; original upload and corrected-raster provenance retained; perspective correction not implemented |
 | Detection | Bundled YOLO model proposes wall, dimension-line and dimension-value regions |
 | Review | Overlay, zoom, confidence threshold, class filtering, candidate selection, crops, manual transcription and versioned review JSON |
 | OCR inference | Optional local PaddleOCR recognition on dimension crops; output is an unverified suggestion until a person checks it |
