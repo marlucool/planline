@@ -117,6 +117,7 @@ def create_automatic_wall_preview(
         "junction_tolerance_px": 2.0,
         "scale": None,
         "measurements": [],
+        "skipped_dimensions": [],
         "skipped_walls": skipped_walls,
         "wall_regions_used": len({
             item["source_detection_id"] for item in segments
