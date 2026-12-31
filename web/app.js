@@ -4039,7 +4039,7 @@ function isValidProjectAnalysisResult(result) {
       image.width * image.height > 25_000_000) return false;
 
   if (!Array.isArray(result.detections) || result.detections.length > 10_000 ||
-      !isSafeProjectImageDataUrl(result.preview_data_url, 16_000_000)) return false;
+      !isSafeProjectImageDataUrl(result.preview_data_url, 35_000_000)) return false;
 
   const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
     Number.isFinite(point.x) && Number.isFinite(point.y) &&
@@ -4262,10 +4262,12 @@ function isValidProjectReview(review, image) {
         if (span.intervening_wall_count !== undefined &&
             (!Number.isSafeInteger(span.intervening_wall_count) ||
              span.intervening_wall_count < 0)) return false;
-        for (const offsetName of [
-          "text_center_offset_px", "line_center_offset_px",
-          "endpoint_residual_px", "perpendicular_offset_px"
-        ]) {
+        // Text/line centre offsets are signed displacement values.
+        for (const offsetName of ["text_center_offset_px", "line_center_offset_px"]) {
+          if (span[offsetName] !== undefined && !Number.isFinite(span[offsetName])) return false;
+        }
+        // Residual and perpendicular gaps are magnitudes and cannot be negative.
+        for (const offsetName of ["endpoint_residual_px", "perpendicular_offset_px"]) {
           if (span[offsetName] !== undefined &&
               (!Number.isFinite(span[offsetName]) || span[offsetName] < 0)) return false;
         }
