@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from planline.api import app
+from planline.geometry_qa import _assess_wall_topology
 from planline.dxf_export import (
     ManualGeometryDXFRequest,
     export_manual_geometry_dxf,
@@ -162,6 +163,59 @@ def test_geometry_qa_endpoint_blocks_metric_readiness_without_calibration() -> N
     assert checks["calibration"]["passed"] is False
     assert report["failed_checks"] == 1
     assert report["advisory_count"] == 2
+
+
+
+def test_geometry_qa_counts_a_three_way_wall_junction() -> None:
+    request = sample_request(
+        rooms=[],
+        segments=[
+            {
+                "id": "wall-horizontal-left",
+                "start_px": {"x": 20, "y": 40},
+                "end_px": {"x": 60, "y": 40},
+            },
+            {
+                "id": "wall-horizontal-right",
+                "start_px": {"x": 60, "y": 40},
+                "end_px": {"x": 100, "y": 40},
+            },
+            {
+                "id": "wall-vertical",
+                "start_px": {"x": 60, "y": 40},
+                "end_px": {"x": 60, "y": 80},
+            },
+        ],
+    )
+    report = TestClient(app).post(
+        "/api/geometry-qa",
+        json=request.model_dump(mode="json"),
+    ).json()
+
+    assert report["topology"]["connected_components"] == 1
+    assert report["topology"]["junction_clusters"] == 1
+    assert report["topology"]["open_endpoint_clusters"] == 3
+
+
+def test_wall_topology_comparison_budget_skips_dense_advisory_safely() -> None:
+    from types import SimpleNamespace
+
+    endpoints = [
+        (10.0 + (index % 32) * 0.05, 10.0 + (index // 32) * 0.05)
+        for index in range(1002)
+    ]
+    segments = [
+        SimpleNamespace(
+            start_px=SimpleNamespace(x=endpoints[index * 2][0], y=endpoints[index * 2][1]),
+            end_px=SimpleNamespace(x=endpoints[index * 2 + 1][0], y=endpoints[index * 2 + 1][1]),
+        )
+        for index in range(501)
+    ]
+    report = _assess_wall_topology(SimpleNamespace(segments=segments))
+
+    assert report["assessed"] is False
+    assert report["connected_components"] is None
+    assert "bounded topology check was skipped" in report["detail"]
 
 
 def test_dxf_contains_wall_lines_and_closed_room_polylines_in_mm() -> None:
