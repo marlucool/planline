@@ -1208,7 +1208,7 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                     roomId,
                     openingId,
                     exhaustedWithoutAdding: state.geometry.segments.length === beforeExhaustion,
-                    counterStayedSafe: state.geometry.nextId === maximum,
+                    counterStayedSafe: state.geometry.nextId === 1,
                     exhaustionNotice: document.querySelector("#notice b")?.textContent
                 };
             }""")
