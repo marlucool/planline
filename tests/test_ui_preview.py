@@ -252,7 +252,7 @@ def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path)
     assert 'floorplan-digitizer' not in about
     assert "Windows release v0.1.3" not in about
     structured_match = re.search(
-        r'<script type="application/ld\\+json">(.*?)</script>',
+        r'<script type="application/ld\+json">(.*?)</script>',
         about,
         re.DOTALL,
     )
