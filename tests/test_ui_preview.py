@@ -38,14 +38,14 @@ def test_preview_route_rewriting_preserves_deep_link_fragments() -> None:
 
 def test_preview_contains_all_pages_and_the_canonical_ui_system(tmp_path: Path) -> None:
     output = build_preview(tmp_path / "site")
-    for page in ("index.html", "drawing.html", "ocr.html", "settings.html",
+    for page in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html",
                  "architecture.html", "documentation/index.html"):
         assert (output / page).is_file(), f"Missing preview page: {page}"
     for asset in ("app.js", "dashboard.js", "ocr-studio.js", "settings.js", "theme.js",
                   "planline-ui.css", "preview.js", ".nojekyll"):
         assert (output / asset).is_file(), f"Missing preview asset: {asset}"
 
-    for page_name in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    for page_name in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         page = output / page_name
         _assert_local_assets(output, page)
         html = page.read_text(encoding="utf-8")
@@ -176,7 +176,7 @@ def test_preview_navigation_uses_projects_as_the_home_and_keeps_tools_separate(t
 
 def test_nested_pr_preview_contains_dashboard_drawing_and_documentation(tmp_path: Path) -> None:
     output = build_preview(tmp_path / "_site" / "pr-preview" / "34")
-    for page in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    for page in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         assert (output / page).is_file()
     assert (output / "documentation" / "index.html").is_file()
     assert (output / "documentation" / "ENGINEERING_ROADMAP.md.html").is_file()
@@ -205,7 +205,7 @@ def test_static_preview_discloses_disabled_operations_and_live_app_omits_preview
     assert 'dataset.planlinePreview = "true"' in preview_script
     assert "html[data-planline-preview=\"true\"]" in stylesheet
     assert ".planline-preview-banner" in stylesheet
-    for page_name in ("index.html", "drawing.html", "ocr.html", "settings.html"):
+    for page_name in ("index.html", "about.html", "drawing.html", "ocr.html", "settings.html"):
         page = (output / page_name).read_text(encoding="utf-8")
         assert "preview.js" in page
     for page_name in ("documentation/index.html", "documentation/ARCHITECTURE.md.html",
@@ -224,6 +224,77 @@ def test_static_preview_discloses_disabled_operations_and_live_app_omits_preview
         assert 'href="/styles.css"' not in html
         assert 'href="/product-shell.css"' not in html
         assert 'href="/planline-studio.css"' not in html
+
+
+def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "public-site")
+
+    homepage = (output / "index.html").read_text(encoding="utf-8")
+    about = (output / "about.html").read_text(encoding="utf-8")
+    drawing = (output / "drawing.html").read_text(encoding="utf-8")
+    documentation = (output / "documentation" / "index.html").read_text(encoding="utf-8")
+    for page in (homepage, about):
+        assert '<meta name="robots" content="index, follow">' in page
+        assert '<meta property="og:site_name" content="Planline">' in page
+        assert '<meta name="twitter:card" content="summary_large_image">' in page
+        assert 'https://marlucool.github.io/planline/docs/input.jpg' in page
+        assert 'application/ld+json' in page
+        assert 'https://github.com/marlucool/planline/releases/latest' in page
+
+    assert '<link rel="canonical" href="https://marlucool.github.io/planline/">' in homepage
+    assert '<link rel="canonical" href="https://marlucool.github.io/planline/about.html">' in about
+    assert '<meta name="robots" content="noindex, nofollow">' in drawing
+    assert '<meta name="robots" content="index, follow">' in documentation
+    assert 'href="about.html"' in homepage
+    assert 'floorplan-digitizer' not in homepage
+    assert 'floorplan-digitizer' not in about
+
+    sitemap = (output / "sitemap.xml").read_text(encoding="utf-8")
+    assert "https://marlucool.github.io/planline/" in sitemap
+    assert "https://marlucool.github.io/planline/about.html" in sitemap
+    assert "https://marlucool.github.io/planline/documentation/index.html" in sitemap
+    assert "/drawing.html" not in sitemap
+    assert "/ocr.html" not in sitemap
+    assert "/settings.html" not in sitemap
+    assert "/documentation/archive/" not in sitemap
+    assert "/documentation/SEO.md.html" not in sitemap
+
+    robots = (output / "robots.txt").read_text(encoding="utf-8")
+    assert "Allow: /planline/" in robots
+    assert "Sitemap: https://marlucool.github.io/planline/sitemap.xml" in robots
+
+
+def test_pull_request_preview_noindexes_every_generated_page(tmp_path: Path) -> None:
+    output = build_preview(tmp_path / "pr-preview", noindex=True)
+
+    generated_pages = [
+        page for page in output.rglob("*.html")
+        if not page.relative_to(output).as_posix().startswith("docs/")
+    ]
+    assert generated_pages
+    for page in generated_pages:
+        html = page.read_text(encoding="utf-8")
+        assert '<meta name="robots" content="noindex, nofollow">' in html, page.relative_to(output)
+        assert 'application/ld+json' not in html, page.relative_to(output)
+    assert not (output / "sitemap.xml").exists()
+    assert not (output / "robots.txt").exists()
+
+
+def test_older_pull_request_without_about_page_does_not_get_broken_about_link(tmp_path: Path) -> None:
+    original_pages = preview_builder.PAGE_SOURCES
+    pages_without_about = {
+        name: source for name, source in original_pages.items()
+        if name != "about.html"
+    }
+    output = tmp_path / "older-pr"
+    try:
+        preview_builder.PAGE_SOURCES = pages_without_about
+        build_preview(output, noindex=True)
+    finally:
+        preview_builder.PAGE_SOURCES = original_pages
+
+    homepage = (output / "index.html").read_text(encoding="utf-8")
+    assert 'href="about.html">About Planline</a>' not in homepage
 
 
 def test_every_generated_documentation_page_loads_the_canonical_stylesheet(tmp_path: Path) -> None:
