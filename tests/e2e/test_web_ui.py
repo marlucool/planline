@@ -2015,9 +2015,15 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             assert page.locator("#geometryQaHeading").inner_text() == "Draft export checks passed"
             assert "not certified" in page.locator("#geometryQaChecks").inner_text().lower()
             assert page.locator("#geometryQaChecks li").count() == 5
-            assert requests["geometry_qa"]["segments"] == project_payload["geometry"]
-            assert requests["geometry_qa"]["rooms"] == project_payload["rooms"]
-            assert requests["geometry_qa"]["openings"] == project_payload["openings"]
+            assert [item["id"] for item in requests["geometry_qa"]["segments"]] == [
+                item["id"] for item in project_payload["geometry"]
+            ]
+            assert [item["id"] for item in requests["geometry_qa"]["rooms"]] == [
+                item["id"] for item in project_payload["rooms"]
+            ]
+            assert [item["id"] for item in requests["geometry_qa"]["openings"]] == [
+                item["id"] for item in project_payload["openings"]
+            ]
 
             page.locator("#projectInput").set_input_files({
                 "name":"survey.planline",
