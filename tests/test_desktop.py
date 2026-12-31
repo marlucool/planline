@@ -63,7 +63,7 @@ def test_desktop_passes_the_same_reserved_socket_to_uvicorn(monkeypatch) -> None
 
     fake_uvicorn = SimpleNamespace(Config=FakeConfig, Server=FakeServer)
     fake_webview = FakeWebview()
-    fake_app = object()
+    fake_app = SimpleNamespace(state=SimpleNamespace())
     monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
     monkeypatch.setitem(sys.modules, "webview", fake_webview)
     monkeypatch.setitem(sys.modules, "planline.api", SimpleNamespace(app=fake_app))
