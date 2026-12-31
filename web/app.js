@@ -4199,7 +4199,8 @@ function isValidProjectReview(review, image) {
            (detectionId && suggestion.detection_id !== detectionId))) return false;
       if (suggestion.text !== undefined &&
           (typeof suggestion.text !== "string" || suggestion.text.length > 256)) return false;
-      if (suggestion.confidence !== undefined &&
+      // PaddleOCR reports null when no usable recognition score exists.
+      if (suggestion.confidence !== undefined && suggestion.confidence !== null &&
           (!Number.isFinite(suggestion.confidence) ||
            suggestion.confidence < 0 || suggestion.confidence > 1)) return false;
     }
