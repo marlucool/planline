@@ -4001,6 +4001,123 @@ function isValidProjectGeometry(project) {
   });
 }
 
+function isSafeProjectImageDataUrl(value, maximumLength) {
+  return typeof value === "string" && value.length <= maximumLength &&
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+
+function isValidProjectAnalysisResult(result) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+  const image = result.image;
+  if (!image || typeof image !== "object" || Array.isArray(image) ||
+      !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height) ||
+      image.width < 1 || image.height < 1 ||
+      image.width * image.height > 25_000_000) return false;
+
+  if (!Array.isArray(result.detections) || result.detections.length > 10_000 ||
+      !isSafeProjectImageDataUrl(result.preview_data_url, 16_000_000)) return false;
+
+  const inBounds = (point) => point && typeof point === "object" && !Array.isArray(point) &&
+    Number.isFinite(point.x) && Number.isFinite(point.y) &&
+    point.x >= 0 && point.y >= 0 && point.x <= image.width && point.y <= image.height;
+  const validBox = (box) => box && typeof box === "object" && !Array.isArray(box) &&
+    ["x1", "y1", "x2", "y2", "width", "height"].every((key) => Number.isFinite(box[key])) &&
+    box.x1 >= 0 && box.y1 >= 0 && box.x2 > box.x1 && box.y2 > box.y1 &&
+    box.x2 <= image.width && box.y2 <= image.height &&
+    Math.abs(box.width - (box.x2 - box.x1)) <= 1 &&
+    Math.abs(box.height - (box.y2 - box.y1)) <= 1;
+
+  const detectionsById = new Map();
+  for (const detection of result.detections) {
+    if (!detection || typeof detection !== "object" || Array.isArray(detection) ||
+        typeof detection.id !== "string" || !detection.id || detection.id.length > 100 ||
+        detectionsById.has(detection.id) ||
+        typeof detection.class_name !== "string" || !detection.class_name ||
+        detection.class_name.length > 100 ||
+        !Number.isFinite(detection.confidence) || detection.confidence < 0 ||
+        detection.confidence > 1 || !validBox(detection.bbox) || !inBounds(detection.centre)) {
+      return false;
+    }
+    detectionsById.set(detection.id, detection);
+  }
+
+  const regions = result.dimension_regions === undefined ? [] : result.dimension_regions;
+  if (!Array.isArray(regions) || regions.length > 1000) return false;
+  const regionIds = new Set();
+  let totalCandidates = 0;
+  let totalSpans = 0;
+  for (const region of regions) {
+    if (!region || typeof region !== "object" || Array.isArray(region) ||
+        typeof region.id !== "string" || regionIds.has(region.id) ||
+        detectionsById.get(region.id)?.class_name !== "dimension_value" ||
+        !Number.isFinite(region.confidence) || region.confidence < 0 || region.confidence > 1 ||
+        !validBox(region.bbox)) return false;
+    regionIds.add(region.id);
+
+    if (region.crop_data_url !== undefined &&
+        !isSafeProjectImageDataUrl(region.crop_data_url, 2_000_000)) return false;
+    if (region.crop_bbox !== undefined && !validBox(region.crop_bbox)) return false;
+    if ((region.crop_data_url === undefined) !== (region.crop_bbox === undefined)) return false;
+
+    const association = region.association;
+    if (association === undefined || association === null) continue;
+    if (typeof association !== "object" || Array.isArray(association)) return false;
+    if (association.candidate_lines !== undefined &&
+        (!Array.isArray(association.candidate_lines) || association.candidate_lines.length > 1000)) {
+      return false;
+    }
+    for (const candidate of association.candidate_lines || []) {
+      totalCandidates += 1;
+      if (totalCandidates > 10_000 || !candidate || typeof candidate !== "object" ||
+          Array.isArray(candidate) || typeof candidate.dimension_line_id !== "string" ||
+          detectionsById.get(candidate.dimension_line_id)?.class_name !== "dimension_line" ||
+          !["horizontal", "vertical"].includes(candidate.orientation) ||
+          !Array.isArray(candidate.wall_spans) || candidate.wall_spans.length > 1000) return false;
+      for (const span of candidate.wall_spans) {
+        totalSpans += 1;
+        if (totalSpans > 20_000 || !span || typeof span !== "object" || Array.isArray(span) ||
+            !Array.isArray(span.wall_ids) || span.wall_ids.length !== 2 ||
+            !span.wall_ids.every((id) => typeof id === "string" &&
+              detectionsById.get(id)?.class_name === "wall") ||
+            (span.span_px !== undefined &&
+              (!Number.isFinite(span.span_px) || span.span_px <= 0)) ||
+            (span.score !== undefined &&
+              (!Number.isFinite(span.score) || span.score < 0 || span.score > 1)) ||
+            (span.assignment_score !== undefined &&
+              (!Number.isFinite(span.assignment_score) ||
+               span.assignment_score < 0 || span.assignment_score > 1)) ||
+            (span.globally_assigned !== undefined &&
+              typeof span.globally_assigned !== "boolean") ||
+            (span.globally_assigned_to !== undefined && span.globally_assigned_to !== null &&
+              typeof span.globally_assigned_to !== "string")) return false;
+      }
+    }
+  }
+
+  if (result.notes !== undefined &&
+      (!Array.isArray(result.notes) || result.notes.length > 100 ||
+       !result.notes.every((note) => typeof note === "string" && note.length <= 2000))) return false;
+  if (result.counts !== undefined) {
+    if (!result.counts || typeof result.counts !== "object" || Array.isArray(result.counts) ||
+        !Object.values(result.counts).every((value) =>
+          Number.isSafeInteger(value) && value >= 0
+        )) return false;
+  }
+  if (result.preprocessing !== undefined &&
+      (!result.preprocessing || typeof result.preprocessing !== "object" ||
+       Array.isArray(result.preprocessing))) return false;
+  if (result.source !== undefined && result.source !== null) {
+    if (typeof result.source !== "object" || Array.isArray(result.source)) return false;
+    if (result.source.page_index !== undefined &&
+        (!Number.isSafeInteger(result.source.page_index) || result.source.page_index < 0)) return false;
+    if (result.source.page_count !== undefined &&
+        (!Number.isSafeInteger(result.source.page_count) || result.source.page_count < 1 ||
+         (result.source.page_index !== undefined &&
+          result.source.page_index >= result.source.page_count))) return false;
+  }
+  return true;
+}
+
 function isValidProjectReview(review, image) {
   if (!review || typeof review !== "object" || Array.isArray(review) ||
       !Array.isArray(review.manual_dimension_text_review) ||
@@ -4067,16 +4184,35 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     const validationFailures = [];
     if (project.format !== "planline-project" || project.format_version !== 1) validationFailures.push("unsupported format/version");
     if (!project.source?.filename || !project.source?.data_base64) validationFailures.push("missing embedded source drawing");
-    if (!project.analysis_result?.image || !Array.isArray(project.analysis_result.detections) ||
-        !project.analysis_result.preview_data_url) validationFailures.push("missing analysis image, detections or preview");
+    const hasAnalysisEnvelope = Boolean(
+      project.analysis_result?.image &&
+      Array.isArray(project.analysis_result.detections) &&
+      project.analysis_result.preview_data_url
+    );
+    if (!hasAnalysisEnvelope) {
+      validationFailures.push("missing analysis image, detections or preview");
+    } else if (!isValidProjectAnalysisResult(project.analysis_result)) {
+      validationFailures.push("invalid project analysis data");
+    }
     if (!isValidProjectReview(project.review, project.analysis_result?.image)) {
       validationFailures.push("invalid project review metadata");
     }
-    if (project.analysis_result?.image && !isValidProjectGeometry(project)) validationFailures.push("invalid editable geometry");
-    if (project.dimension_constraint_graph !== undefined && !isValidDimensionGraph(project.dimension_constraint_graph)) validationFailures.push("invalid dimension constraint graph");
-    if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) validationFailures.push("invalid dimension-network adjustment snapshot");
-    if (project.analysis_result?.image &&
-        !isValidReconstructionState(project.reconstruction, project.geometry, project.analysis_result)) validationFailures.push("invalid reconstruction metadata");
+    const analysisResultValid = hasAnalysisEnvelope &&
+      isValidProjectAnalysisResult(project.analysis_result);
+    if (analysisResultValid && !isValidProjectGeometry(project)) {
+      validationFailures.push("invalid editable geometry");
+    }
+    if (project.dimension_constraint_graph !== undefined &&
+        !isValidDimensionGraph(project.dimension_constraint_graph)) {
+      validationFailures.push("invalid dimension constraint graph");
+    }
+    if (!isValidDimensionNetworkAdjustment(project.dimension_network_adjustment, project)) {
+      validationFailures.push("invalid dimension-network adjustment snapshot");
+    }
+    if (analysisResultValid &&
+        !isValidReconstructionState(project.reconstruction, project.geometry, project.analysis_result)) {
+      validationFailures.push("invalid reconstruction metadata");
+    }
     if (!/\.(png|jpe?g|webp|tiff?|pdf)$/i.test(project.source?.filename || "")) validationFailures.push("unsupported source filename");
     if (!Number.isInteger(project.source?.size_bytes) || project.source.size_bytes < 1 ||
         project.source.size_bytes > 25 * 1024 * 1024) validationFailures.push("invalid source file size");
