@@ -1484,10 +1484,14 @@ function renderGeometryQaReport() {
   $("#geometryQaHeading").textContent = report.export_ready
     ? "Draft export checks passed"
     : "Draft export needs attention";
-  const passedLabel = report.passed_checks + (report.passed_checks === 1 ? " check passed" : " checks passed");
+  const passedLabel = report.passed_checks + (report.passed_checks === 1 ? " blocking check passed" : " blocking checks passed");
   const failedLabel = report.failed_checks + (report.failed_checks === 1 ? " check needs review" : " checks need review");
+  const advisoryLabel = report.advisory_count
+    ? " · " + report.advisory_count + (report.advisory_count === 1 ? " informational caveat" : " informational caveats")
+    : "";
   $("#geometryQaSummary").textContent =
-    passedLabel + " · " + failedLabel + ". This is a draft-export assessment, not a survey certification.";
+    passedLabel + " · " + failedLabel + advisoryLabel +
+    ". This is a draft-export assessment, not a survey certification.";
   const list = $("#geometryQaChecks");
   list.replaceChildren();
   const labels = {
@@ -1499,7 +1503,7 @@ function renderGeometryQaReport() {
   };
   (report.checks || []).forEach((check) => {
     const item = document.createElement("li");
-    item.dataset.status = check.passed ? "passed" : "review";
+    item.dataset.status = check.blocking === false ? "info" : check.passed ? "passed" : "review";
     const title = document.createElement("strong");
     title.textContent = labels[check.check] || check.check;
     const detail = document.createElement("span");
