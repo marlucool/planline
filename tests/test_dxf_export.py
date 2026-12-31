@@ -71,7 +71,8 @@ def test_geometry_qa_endpoint_reports_draft_readiness_without_certifying_it() ->
     assert report["certified_measured_cad"] is False
     assert report["calibrated"] is True
     assert report["passed_checks"] == 4
-    assert report["failed_checks"] == 1
+    assert report["failed_checks"] == 0
+    assert report["advisory_count"] == 1
     assert report["counts"] == {
         "wall_segments": 1,
         "room_polygons": 1,
@@ -85,6 +86,7 @@ def test_geometry_qa_endpoint_reports_draft_readiness_without_certifying_it() ->
     assert checks["wall_segments"]["passed"] is True
     assert checks["room_polygons"]["passed"] is True
     assert checks["measured_certification"]["passed"] is False
+    assert checks["measured_certification"]["blocking"] is False
 
 
 def test_geometry_qa_endpoint_blocks_metric_readiness_without_calibration() -> None:
@@ -102,6 +104,8 @@ def test_geometry_qa_endpoint_blocks_metric_readiness_without_calibration() -> N
     checks = {item["check"]: item for item in report["checks"]}
     assert checks["exporter_validation"]["passed"] is True
     assert checks["calibration"]["passed"] is False
+    assert report["failed_checks"] == 1
+    assert report["advisory_count"] == 1
 
 
 def test_dxf_contains_wall_lines_and_closed_room_polylines_in_mm() -> None:
