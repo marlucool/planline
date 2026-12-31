@@ -33,6 +33,11 @@ jobs:
             gh label create preview --repo "$GITHUB_REPOSITORY" --color "0E8A16" --description "Publish a static Planline UI preview for this pull request"
           fi
 
+          ai_review_existing="$(gh label list --repo "$GITHUB_REPOSITORY" --limit 1000 --json name --jq '[.[] | select(.name == "ai-review")] | length')"
+          if [[ "$ai_review_existing" == "0" ]]; then
+            gh label create ai-review --repo "$GITHUB_REPOSITORY" --color "5319E7" --description "Request an optional NVIDIA NIM advisory review for this pull request"
+          fi
+
   request-main-branch-deployment:
     name: Request Pages deployment from main
     if: >-

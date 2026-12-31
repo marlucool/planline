@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Planline documentation
+    url: https://marlucool.github.io/planline/documentation/
+    about: Read installation, drawing workflow, OCR and development guides.
+  - name: Planline Windows releases
+    url: https://github.com/marlucool/planline/releases
+    about: Download the latest published Windows installer.

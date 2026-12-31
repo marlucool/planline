@@ -27,3 +27,17 @@ updates:
         update-types:
           - minor
           - patch
+
+  - package-ecosystem: nuget
+    directory: /packaging/windows
+    schedule:
+      interval: weekly
+      day: sunday
+      time: "03:00"
+      timezone: Australia/Perth
+    open-pull-requests-limit: 5
+    groups:
+      dotnet-minor-and-patch:
+        update-types:
+          - minor
+          - patch

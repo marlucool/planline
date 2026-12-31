@@ -1,0 +1,42 @@
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/**
+          - README.md
+          - web/README.md
+
+python:
+  - changed-files:
+      - any-glob-to-any-file:
+          - planline/**/*.py
+          - scripts/**/*.py
+          - tests/**/*.py
+
+github_actions:
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/workflows/**
+          - .github/dependabot.yml
+          - .github/labeler.yml
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - requirements*.txt
+          - packaging/windows/*.csproj
+          - .github/dependabot.yml
+
+accessibility:
+  - changed-files:
+      - any-glob-to-any-file:
+          - tests/e2e/test_accessibility.py
+          - web/**/*.html
+          - web/**/*.css
+
+preview:
+  - changed-files:
+      - any-glob-to-any-file:
+          - web/**
+          - docs/**
+          - scripts/build_ui_preview.py
+          - planline/documentation.py
