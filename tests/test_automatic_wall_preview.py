@@ -120,3 +120,26 @@ def test_upload_analysis_triggers_automatic_preview_and_blocks_unscaled_cad_expo
     assert "Rebuild using verified dimensions" in drawing_html
     assert "segment.created_by_auto_preview === true" in drawing_js
     assert "segment.created_by_reconstruction === true || segment.created_by_auto_preview === true" in drawing_js
+
+def test_automatic_wall_preview_bounds_dense_endpoint_suggestions() -> None:
+    detections = [
+        _wall(f"dense-{index:04d}", (10, 10, 110, 20))
+        for index in range(600)
+    ]
+    response = TestClient(api.app).post(
+        "/api/automatic-wall-preview",
+        json={
+            "source_width": 300,
+            "source_height": 300,
+            "detections": detections,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["segments"]) == 1_200
+    assert payload["junction_candidates"] == []
+    assert any(
+        "endpoint connection suggestions were skipped" in warning.lower()
+        for warning in payload["warnings"]
+    )
