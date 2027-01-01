@@ -53,3 +53,4 @@ runtime/
 
 # Argos visual-test screenshots (generated locally and in CI)
 /screenshots/
+node_modules/

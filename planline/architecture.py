@@ -15,7 +15,7 @@ def render_architecture_page(
     settings_href: str = "/settings",
     architecture_href: str = "/architecture",
     documentation_href: str = "/documentation",
-    source_href: str = "https://github.com/marlucool/floorplan-digitizer/blob/main/docs/PLANLINE_ARCHITECTURE.md",
+    source_href: str = "https://github.com/marlucool/planline/blob/main/docs/PLANLINE_ARCHITECTURE.md",
 ) -> str:
     """Render repository-owned Markdown inside the Planline application shell."""
     parser = markdown.Markdown(
@@ -104,7 +104,7 @@ def render_architecture_page(
       <article class="architecture-prose">{article}</article>
       <footer class="architecture-footer">
         <span>PLANLINE · 2D FLOOR-PLAN DIGITISATION</span>
-        <span><a href="{home_href}">Back to dashboard</a> · <a href="https://github.com/marlucool/floorplan-digitizer" target="_blank" rel="noreferrer">Source repository ↗</a></span>
+        <span><a href="{home_href}">Back to dashboard</a> · <a href="https://github.com/marlucool/planline" target="_blank" rel="noreferrer">Source repository ↗</a></span>
       </footer>
     </main>
   </div>
