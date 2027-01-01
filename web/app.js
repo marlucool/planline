@@ -1381,6 +1381,7 @@ function renderGeometryQaReport() {
     exporter_validation: "DXF exporter validation",
     calibration: "Metric calibration",
     wall_segments: "Wall segments",
+    wall_topology: "Wall connectivity (advisory)",
     room_polygons: "Room polygons",
     measured_certification: "Measured-CAD certification"
   };

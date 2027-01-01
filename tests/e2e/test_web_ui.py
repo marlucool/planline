@@ -1826,18 +1826,29 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                             "dimension_annotations":len(qa_payload["dimensions"])
                         },
                         "calibrated":True,
+                        "topology":{
+                            "assessed":True,
+                            "tolerance_px":3.0,
+                            "connected_components":1,
+                            "endpoint_clusters":8,
+                            "joined_endpoint_clusters":4,
+                            "open_endpoint_clusters":4,
+                            "junction_clusters":0,
+                            "detail":"1 connected wall component, 4 open endpoint clusters and 0 endpoint-junction clusters were found using a 3px advisory tolerance. Inspect these against the source drawing."
+                        },
                         "scale_px_per_mm_x":0.04,
                         "scale_px_per_mm_y":0.06,
                         "checks":[
                             {"check":"exporter_validation","passed":True,"blocking":True,"detail":"The reviewed geometry passes DXF validation."},
                             {"check":"calibration","passed":True,"blocking":True,"detail":"X/Y metric scales are present."},
                             {"check":"wall_segments","passed":True,"blocking":True,"detail":"All wall segments have valid endpoints."},
+                            {"check":"wall_topology","passed":False,"blocking":False,"detail":"Wall connectivity is an advisory; inspect open ends and disconnected components."},
                             {"check":"room_polygons","passed":True,"blocking":True,"detail":"All room polygons are simple."},
                             {"check":"measured_certification","passed":False,"blocking":False,"detail":"Draft linework is not certified measured CAD."}
                         ],
                         "passed_checks":4,
                         "failed_checks":0,
-                        "advisory_count":1,
+                        "advisory_count":2,
                         "export_ready":True,
                         "certified_measured_cad":False,
                         "notes":[]
@@ -2164,10 +2175,11 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             )
             assert page.locator("#geometryQaHeading").inner_text() == "Draft export checks passed"
             assert "0 checks need review" in page.locator("#geometryQaSummary").inner_text()
-            assert "1 informational caveat" in page.locator("#geometryQaSummary").inner_text()
+            assert "2 informational caveats" in page.locator("#geometryQaSummary").inner_text()
             assert "not certified" in page.locator("#geometryQaChecks").inner_text().lower()
-            assert page.locator("#geometryQaChecks li").count() == 5
-            assert page.locator('#geometryQaChecks li[data-status="info"]').count() == 1
+            assert "wall connectivity" in page.locator("#geometryQaChecks").inner_text().lower()
+            assert page.locator("#geometryQaChecks li").count() == 6
+            assert page.locator('#geometryQaChecks li[data-status="info"]').count() == 2
             assert [item["id"] for item in requests["geometry_qa"]["segments"]] == [
                 item["id"] for item in project_payload["geometry"]
             ]
