@@ -925,3 +925,27 @@ body[data-page="settings"] .workspace-links a:hover { border-color: var(--studio
 @media (prefers-reduced-motion: reduce) {
   body[data-page] *, body[data-page] *::before, body[data-page] *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Wordmark details and minor typography refinements */
+body[data-page] .brand-wordmark {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 0;
+  row-gap: 3px;
+}
+body[data-page] .brand-wordmark small {
+  grid-column: 1 / -1;
+  color: var(--studio-dim);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .22em;
+  line-height: 1;
+}
+body[data-page] .brand-wordmark .brand-dot { align-self: start; }
+body[data-page] .top-links .repo-link span { min-width: 0; }
+body[data-page="drawing"] .workflow-step.complete .workflow-step-number {
+  border-color: var(--studio-success);
+  background: rgba(139,198,166,.12);
+  color: var(--studio-success);
+}
