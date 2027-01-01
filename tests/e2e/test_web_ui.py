@@ -1124,8 +1124,8 @@ def test_drawing_zoom_and_manual_chain_checker() -> None:
                     bounds["y"] + bounds["height"] * y_fraction,
                 )
 
-            click_drawing_fraction(0.05, 0.90)
-            click_drawing_fraction(0.20, 0.90)
+            click_drawing_fraction(0.05, 0.05)
+            click_drawing_fraction(0.30, 0.05)
             page.locator("#drawRoomTool").click()
 
             # Exercise the real room-finalisation path with source-space
