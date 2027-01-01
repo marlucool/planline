@@ -2662,6 +2662,9 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
             edited_candidate = edited_join_project["reconstruction"]["junction_candidates"][0]
             assert edited_candidate["review_status"] == "pending"
             assert edited_candidate["endpoints"][0]["original_point_px"] == {"x": 70, "y": 60}
+            stale_join_button = page.locator("#junctionCandidateList button").first
+            assert stale_join_button.inner_text() == "Endpoints changed — review manually"
+            assert stale_join_button.is_disabled()
             
             # Reopen the pristine joined project and delete one generated edge.
             # Candidates that refer to the deleted edge are removed, while an
