@@ -157,6 +157,37 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                         if not body_font or body_font in ("serif", '"Times New Roman", serif'):
                             page_failures.append(f"unexpected default body font: {body_font}")
 
+                        workspace_page = page.locator("body").get_attribute("data-page")
+                        if workspace_page in {"drawing", "dashboard", "ocr", "settings"}:
+                            studio_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-shell.css")
+                            ]
+                            if not studio_css:
+                                page_failures.append("workspace page is missing the Planline Studio shell stylesheet")
+                            rail = page.locator(".topbar")
+                            if rail.evaluate("element => getComputedStyle(element).position") != "fixed":
+                                page_failures.append("desktop workspace navigation is not a persistent rail")
+                            desktop_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(desktop_offset.replace("px", "")) < 240:
+                                page_failures.append(f"desktop content does not clear the app rail: {desktop_offset}")
+                            page.set_viewport_size({"width": 390, "height": 844})
+                            toggle = page.locator(".nav-menu-toggle")
+                            expect(toggle).to_be_visible()
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("mobile workspace navigation is not in the compact top bar")
+                            mobile_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(mobile_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"mobile content still reserves a desktop rail: {mobile_offset}")
+                            expect(page.locator(".top-links")).to_be_hidden()
+                            toggle.click()
+                            expect(page.locator(".top-links")).to_be_visible()
+                            expect(toggle).to_have_attribute("aria-expanded", "true")
+
                         if relative_path == "documentation/index.html":
                             search = page.locator("#documentationSearch")
                             featured_section = page.locator("#documentationFeatured").locator("xpath=ancestor::section[1]")
