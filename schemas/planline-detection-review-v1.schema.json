@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/marlucool/floorplan-digitizer/blob/main/schemas/planline-detection-review-v1.schema.json",
+  "$id": "https://github.com/marlucool/planline/blob/main/schemas/planline-detection-review-v1.schema.json",
   "title": "Planline Detection Review v1",
   "description": "Candidate detector output with optional human-reviewed dimension association hypotheses. This format is not a verified measurement or CAD geometry record.",
   "type": "object",
