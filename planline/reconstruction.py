@@ -218,7 +218,8 @@ def _axis_scale(measurements: list[dict[str, Any]], axis: str, tolerance_percent
 def _junction_candidates(
     segments: list[dict[str, Any]],
     tolerance_px: float = 2.0,
-) -> list[dict[str, Any]]:
+    max_comparisons: int | None = None,
+) -> list[dict[str, Any]] | None:
     """Report directly near-coincident endpoints without changing linework.
 
     Each result is a pairwise observation. Avoiding transitive clustering
@@ -241,12 +242,16 @@ def _junction_candidates(
 
     candidates: list[dict[str, Any]] = []
     buckets: dict[tuple[int, int], list[int]] = {}
+    comparisons = 0
     for index, endpoint in enumerate(endpoints):
         cell_x = math.floor(endpoint["x"] / tolerance_px)
         cell_y = math.floor(endpoint["y"] / tolerance_px)
         for offset_x in (-1, 0, 1):
             for offset_y in (-1, 0, 1):
                 for other_index in buckets.get((cell_x + offset_x, cell_y + offset_y), []):
+                    comparisons += 1
+                    if max_comparisons is not None and comparisons > max_comparisons:
+                        return None
                     other = endpoints[other_index]
                     if other["source_detection_id"] == endpoint["source_detection_id"]:
                         continue
