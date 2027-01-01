@@ -165,6 +165,12 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                             ]
                             if not studio_css:
                                 page_failures.append("workspace page is missing the Planline Studio shell stylesheet")
+                            pro_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-pro.css")
+                            ]
+                            if not pro_css:
+                                page_failures.append("workspace page is missing the CAD-oriented Studio Pro stylesheet")
                             rail = page.locator(".topbar")
                             if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
                                 page_failures.append("desktop command header is not sticky")
