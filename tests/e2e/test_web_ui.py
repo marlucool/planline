@@ -1962,6 +1962,8 @@ def test_dimension_driven_wall_draft_exports_and_roundtrips_as_project() -> None
                 "document.querySelector('#geometryCount')?.textContent === '8 automatic preview edges'"
             )
             assert page.locator("#geometryCount").text_content().strip() == "8 automatic preview edges"
+            assert page.locator("#reconstructionStatus").is_visible()
+            assert "Automatically created 8 editable wall-face preview edges" in page.locator("#reconstructionStatus").text_content()
             assert page.locator("#exportDxf").is_disabled()
 
             # The first-pass geometry must be a valid portable project before
