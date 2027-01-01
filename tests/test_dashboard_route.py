@@ -34,6 +34,8 @@ def test_all_workspaces_use_shared_theme_control_and_navigation() -> None:
         if path not in ("/architecture", "/documentation"):
             assert 'href="/dashboard"' in response.text
         assert 'href="/planline-ui.css"' in response.text
+        if path not in ("/architecture", "/documentation"):
+            assert 'href="/studio-pro.css"' in response.text
         assert "dashboard.css" not in response.text
         assert "settings.css" not in response.text
         assert "ocr-studio.css" not in response.text
