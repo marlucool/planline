@@ -234,6 +234,7 @@ def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path)
     homepage = (output / "index.html").read_text(encoding="utf-8")
     about = (output / "about.html").read_text(encoding="utf-8")
     drawing = (output / "drawing.html").read_text(encoding="utf-8")
+    settings = (output / "settings.html").read_text(encoding="utf-8")
     documentation = (output / "documentation" / "index.html").read_text(encoding="utf-8")
     for page in (homepage, about):
         assert '<meta name="robots" content="index, follow">' in page
@@ -250,6 +251,8 @@ def test_public_site_emits_canonical_social_metadata_and_sitemap(tmp_path: Path)
     assert 'href="about.html"' in homepage
     assert 'floorplan-digitizer' not in homepage
     assert 'floorplan-digitizer' not in about
+    assert 'floorplan-digitizer' not in drawing
+    assert 'floorplan-digitizer' not in settings
     assert "Windows release v0.1.3" not in about
     structured_match = re.search(
         r'<script type="application/ld\+json">(.*?)</script>',
@@ -356,7 +359,7 @@ def test_labelled_pr_previews_are_deployed_with_the_main_pages_site() -> None:
     assert "types: [opened, reopened, synchronize, labeled, unlabeled, closed]" in workflow
     assert "request-main-branch-deployment:" in workflow
     assert "actions: write" in workflow
-    assert "gh workflow run desktop-ui-preview.yml --repo \"$GITHUB_REPOSITORY\" --ref main" in workflow
+    assert 'gh workflow run desktop-ui-preview.yml --repo "$GITHUB_REPOSITORY" --ref main' in workflow
     assert "build-and-deploy-pages:" in workflow
     assert "if: github.event_name != 'pull_request'" in workflow
     assert "Build every labelled same-repository PR into its permanent Pages path" in workflow
