@@ -4351,6 +4351,18 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     state.staleDimensionIds = new Set(restoreSummary.staleDimensionIds);
     updateProjectSaveControl();
     window.PlanlineRecentProjects?.record(file.name, project.source.filename);
+    // Re-assert the generated-geometry summary after asynchronous transcription
+    // revalidation and all restore-side renderers have completed. This keeps
+    // the preview state visible even when project loading triggered dependent
+    // review controls to refresh during the same event loop.
+    $("#reconstructionStatus").textContent = state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+      ? "Restored " + (state.reconstruction.segments?.length || 0) +
+        " automatic pixel-space wall-preview edges. Verify dimensions before calibrated CAD export."
+      : state.reconstruction
+        ? "Restored " + (state.reconstruction.segments?.length || 0) +
+          " generated wall-face edges. Inspect them before exporting."
+        : "Analyse a drawing to create an initial wall preview, then verify dimensions and confirm their wall pairs.";
+    $("#reconstructionStatus").dataset.state = state.reconstruction ? "warning" : "";
     const restoreWarnings = [];
     if (restoreSummary.unmatchedEntries) {
       restoreWarnings.push(
