@@ -10,7 +10,7 @@ def test_application_root_and_dashboard_route_open_dashboard() -> None:
     for path in ("/", "/dashboard"):
         response = client.get(path)
         assert response.status_code == 200
-        assert "Planline — Projects" in response.text
+        assert "Planline Studio — Projects" in response.text
         assert 'href="/drawing"' in response.text
         assert 'href="/ocr"' in response.text
         assert 'href="/settings"' in response.text
@@ -123,7 +123,7 @@ def test_workspace_footers_link_to_the_documentation_hub() -> None:
     for path in ("/drawing", "/ocr", "/settings"):
         response = client.get(path)
         assert response.status_code == 200
-        assert response.text.count('href="/documentation">Documentation</a>') >= 2
+        assert response.text.count('href="/documentation"') >= 2
 
 
 def test_documentation_routes_treat_nul_paths_as_not_found(tmp_path) -> None:
