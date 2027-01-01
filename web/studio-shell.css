@@ -960,3 +960,30 @@ html[data-theme="light"] body[data-page] .primary-button:hover:not(:disabled) {
   border-color: #1f5a88;
   background: #1f5a88;
 }
+
+/* Keep GitHub's static-preview notice in document flow while preserving the
+   same desktop rail shown by the installed application. The notice occupies
+   the top strip; the rail starts immediately below it. */
+html[data-planline-preview="true"] body[data-page] .topbar {
+  position: fixed;
+  inset: var(--preview-banner-height, 46px) auto 0 0;
+  width: 248px;
+  height: calc(100dvh - var(--preview-banner-height, 46px));
+  min-height: 0;
+}
+html[data-planline-preview="true"] body[data-page] main#mainContent {
+  margin-left: 248px;
+}
+@media (max-width: 760px) {
+  html[data-planline-preview="true"] body[data-page] .topbar {
+    position: sticky;
+    inset: 0 0 auto;
+    top: 0;
+    width: 100%;
+    height: auto;
+    min-height: 62px;
+  }
+  html[data-planline-preview="true"] body[data-page] main#mainContent {
+    margin: 0;
+  }
+}
