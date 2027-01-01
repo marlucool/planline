@@ -1893,14 +1893,19 @@ async function generateAutomaticWallPreview(analysisResult = state.result) {
 
     const edgeCount = result.segments?.length || 0;
     const skipped = result.skipped_walls?.length || 0;
-    output.dataset.state = skipped || !edgeCount ? "warning" : "success";
+    const junctionWarning = (result.warnings || []).find((warning) =>
+      warning.startsWith("Endpoint connection suggestions were skipped")
+    );
+    output.dataset.state = skipped || !edgeCount || junctionWarning ? "warning" : "success";
     output.textContent = edgeCount
       ? "Automatically created " + edgeCount + " editable wall-face preview edges from " +
         result.wall_regions_used + " detected wall regions. This preview is in source-image pixels, not millimetres. " +
         (skipped ? skipped + " ambiguous/diagonal wall regions were skipped. " : "") +
-        "Verify the edges, then confirm dimensions and rebuild to establish the CAD scale."
+        "Verify the edges, then confirm dimensions and rebuild to establish the CAD scale." +
+        (junctionWarning ? " " + junctionWarning : "")
       : "No clear horizontal/vertical wall regions were detected, so no automatic edges were created. " +
-        "Try another image cleanup or detector threshold, or draw the missing walls manually.";
+        "Try another image cleanup or detector threshold, or draw the missing walls manually." +
+        (junctionWarning ? " " + junctionWarning : "");
     if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
     if (edgeCount) {
       showNotice(
