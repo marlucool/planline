@@ -170,30 +170,6 @@
     </section>
 
 
-    <details class="advanced-workflow-tools" id="advancedGeometryTools"><summary><span>Scale &amp; geometry tools</span><small>Scale · walls · rooms · export</small></summary><div class="advanced-workflow-content">
-    <section class="calibration-panel" aria-labelledby="calibrationHeading">
-      <div class="calibration-heading"><strong id="calibrationHeading">Drawing scale</strong><span class="calibration-state" id="calibrationState">Not set</span></div>
-      <output id="calibrationResult" aria-live="polite">Confirm a dimension match to set scale.</output>
-      <div class="calibration-points" id="calibrationPoints" aria-live="polite">No scale set.</div>
-      <button id="clearCalibration" class="toolbar-button" type="button" disabled>Clear scale</button>
-      <section class="manual-calibration" aria-labelledby="manualCalibrationHeading">
-        <div class="manual-calibration-heading">
-          <strong id="manualCalibrationHeading">Set scale manually</strong>
-        </div>
-        <button id="startCalibration" class="toolbar-button" type="button" disabled>Pick two points</button>
-        <div class="calibration-inputs">
-          <label for="calibrationDistance">Known distance</label>
-          <input id="calibrationDistance" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 4200">
-          <select id="calibrationUnit" aria-label="Calibration distance unit">
-            <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
-          </select>
-        </div>
-        <div class="calibration-actions">
-          <button id="applyCalibration" class="toolbar-button" type="button" disabled>Apply manual scale</button>
-        </div>
-      </section>
-    </div></details>
-
     <section class="geometry-panel" id="manualGeometry" aria-labelledby="geometryHeading">
       <div class="geometry-heading"><strong id="geometryHeading">Wall geometry</strong><span id="geometryCount">No wall edges yet</span></div>
       <section class="reconstruction-panel" aria-label="Automatic and dimension-scaled wall geometry">
@@ -280,6 +256,32 @@
       <output id="roomArea" aria-live="polite">Select a room for its area.</output>
       </section>
     </section>
+
+    <details class="advanced-workflow-tools" id="advancedGeometryTools"><summary><span>Scale &amp; geometry tools</span><small>Scale · walls · rooms · export</small></summary><div class="advanced-workflow-content">
+    <section class="calibration-panel" aria-labelledby="calibrationHeading">
+      <div class="calibration-heading"><strong id="calibrationHeading">Drawing scale</strong><span class="calibration-state" id="calibrationState">Not set</span></div>
+      <output id="calibrationResult" aria-live="polite">Confirm a dimension match to set scale.</output>
+      <div class="calibration-points" id="calibrationPoints" aria-live="polite">No scale set.</div>
+      <button id="clearCalibration" class="toolbar-button" type="button" disabled>Clear scale</button>
+      <section class="manual-calibration" aria-labelledby="manualCalibrationHeading">
+        <div class="manual-calibration-heading">
+          <strong id="manualCalibrationHeading">Set scale manually</strong>
+        </div>
+        <button id="startCalibration" class="toolbar-button" type="button" disabled>Pick two points</button>
+        <div class="calibration-inputs">
+          <label for="calibrationDistance">Known distance</label>
+          <input id="calibrationDistance" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 4200">
+          <select id="calibrationUnit" aria-label="Calibration distance unit">
+            <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
+          </select>
+        </div>
+        <div class="calibration-actions">
+          <button id="applyCalibration" class="toolbar-button" type="button" disabled>Apply manual scale</button>
+        </div>
+      </section>
+    </div></details>
+
+    
 
     <details class="chain-checker" id="chainChecker">
       <summary>
