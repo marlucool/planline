@@ -166,18 +166,30 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                             if not studio_css:
                                 page_failures.append("workspace page is missing the Planline Studio shell stylesheet")
                             rail = page.locator(".topbar")
-                            if rail.evaluate("element => getComputedStyle(element).position") != "fixed":
-                                page_failures.append("desktop workspace navigation is not a persistent rail")
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("desktop command header is not sticky")
                             desktop_offset = page.locator("#mainContent").evaluate(
                                 "element => getComputedStyle(element).marginLeft"
                             )
-                            if float(desktop_offset.replace("px", "")) < 240:
-                                page_failures.append(f"desktop content does not clear the app rail: {desktop_offset}")
+                            if float(desktop_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"desktop content still reserves a sidebar rail: {desktop_offset}")
+                            if workspace_page == "drawing":
+                                expect(page.locator(".studio-tool-rail")).to_be_visible()
+                                if page.locator(".studio-tool-rail [data-proxy-action]").count() < 6:
+                                    page_failures.append("drawing page is missing its dedicated tool rail")
+                                if page.locator("#candidateReview").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("detection review is not in the docked inspector")
+                                if page.locator("#manualGeometry").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("wall geometry is not in the docked inspector")
                             page.set_viewport_size({"width": 390, "height": 844})
                             toggle = page.locator(".nav-menu-toggle")
                             expect(toggle).to_be_visible()
                             if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
-                                page_failures.append("mobile workspace navigation is not in the compact top bar")
+                                page_failures.append("mobile workspace header is not sticky")
                             mobile_offset = page.locator("#mainContent").evaluate(
                                 "element => getComputedStyle(element).marginLeft"
                             )
