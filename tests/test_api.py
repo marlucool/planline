@@ -557,7 +557,7 @@ def test_web_ui_assets_and_architecture_notes_are_served() -> None:
     client = TestClient(api.app)
     home = client.get("/")
     assert home.status_code == 200
-    assert "Planline — Projects" in home.text
+    assert "Planline Studio — Projects" in home.text
     documentation = client.get("/documentation")
     assert documentation.status_code == 200
     assert 'aria-current="page">Documentation</a>' in documentation.text
@@ -631,9 +631,9 @@ def test_settings_page_and_global_workspace_navigation_are_available() -> None:
     assert "Updates" in settings.text
     assert 'href="/drawing"' in settings.text
     drawing = client.get("/drawing")
-    assert 'href="/settings">Settings</a>' in drawing.text
+    assert 'href="/settings"' in drawing.text and "<span>Settings</span>" in drawing.text
     ocr = client.get("/ocr")
-    assert 'href="/settings">Settings</a>' in ocr.text
+    assert 'href="/settings"' in ocr.text and "<span>Settings</span>" in ocr.text
 
 
 def test_update_check_endpoint_returns_current_release_metadata(monkeypatch) -> None:
