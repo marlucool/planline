@@ -949,3 +949,14 @@ body[data-page="drawing"] .workflow-step.complete .workflow-step-number {
   background: rgba(139,198,166,.12);
   color: var(--studio-success);
 }
+
+html[data-theme="light"] body[data-page] .primary-button {
+  color: #ffffff;
+  border-color: #286b9e;
+  background: #286b9e;
+}
+html[data-theme="light"] body[data-page] .primary-button:hover:not(:disabled) {
+  color: #ffffff;
+  border-color: #1f5a88;
+  background: #1f5a88;
+}
