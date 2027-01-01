@@ -646,7 +646,7 @@ def test_update_check_endpoint_returns_current_release_metadata(monkeypatch) -> 
             "latest_version": "0.1.2",
             "update_available": True,
             "install_available": True,
-            "release_url": "https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v0.1.2",
+            "release_url": "https://github.com/marlucool/planline/releases/tag/planline-v0.1.2",
             "release_notes": "Fixes and improvements",
             "published_at": "2026-11-25T00:00:00Z",
             "installer_size": 10_000_000,
@@ -794,7 +794,6 @@ def test_local_api_accepts_same_origin_requests_from_loopback_peer() -> None:
             "sec-fetch-site": "same-origin",
         },
     ) is None
-
 
 
 
