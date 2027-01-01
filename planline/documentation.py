@@ -409,7 +409,7 @@ def render_documentation_index(
     </section>
 
     <p class="documentation-empty-state" id="documentationEmptyState" role="status" hidden>No matching documentation. Try another search or clear the filter.</p>
-    <footer class="documentation-footer"><span>PLANLINE · DOCUMENTATION</span><span><a href="https://github.com/marlucool/floorplan-digitizer/tree/main/docs" target="_blank" rel="noreferrer">Source files on GitHub ↗</a></span></footer>
+    <footer class="documentation-footer"><span>PLANLINE · DOCUMENTATION</span><span><a href="https://github.com/marlucool/planline/tree/main/docs" target="_blank" rel="noreferrer">Source files on GitHub ↗</a></span></footer>
   </main>
   <script>
     (() => {{
