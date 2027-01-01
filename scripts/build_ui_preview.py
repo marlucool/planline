@@ -21,11 +21,11 @@ WEB = ROOT / "web"
 SITE_BASE_URL = "https://marlucool.github.io/planline"
 
 SEO_TITLES = {
-    "index.html": "Planline | Scanned Floor Plan Digitisation to CAD",
+    "index.html": "Planline Studio — Projects",
     "about.html": "Planline — Scanned Floor Plan Digitisation to CAD",
-    "drawing.html": "Planline Drawing Workspace",
-    "ocr.html": "Planline OCR Studio",
-    "settings.html": "Planline Settings",
+    "drawing.html": "Planline Studio — Drawing Workspace",
+    "ocr.html": "Planline Studio — OCR Studio",
+    "settings.html": "Planline Studio — Settings",
     "documentation/index.html": "Planline Documentation",
 }
 
