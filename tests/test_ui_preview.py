@@ -150,14 +150,14 @@ def test_preview_navigation_uses_projects_as_the_home_and_keeps_tools_separate(t
     settings = (output / "settings.html").read_text(encoding="utf-8")
 
     assert 'href="index.html" aria-label="Planline dashboard"' in dashboard
-    assert 'href="index.html" aria-current="page">Projects</a>' in dashboard
-    assert 'href="drawing.html">Drawing</a>' in dashboard
-    assert 'href="ocr.html">OCR Studio</a>' in dashboard
-    assert 'href="settings.html">Settings</a>' in dashboard
+    assert 'href="index.html" aria-current="page"' in dashboard and "<span>Projects</span>" in dashboard
+    assert 'href="drawing.html"' in dashboard and "<span>Drawing</span>" in dashboard
+    assert 'href="ocr.html"' in dashboard and "<span>OCR Studio</span>" in dashboard
+    assert 'href="settings.html"' in dashboard and "<span>Settings</span>" in dashboard
     assert 'id="dashboardOpenProject"' in dashboard
     assert "Recently opened" in dashboard
     assert "Your drawings, ready to pick up." in dashboard
-    assert 'href="documentation/index.html">Documentation</a>' in dashboard
+    assert 'href="documentation/index.html"' in dashboard and "<span>Documentation</span>" in dashboard
     assert 'href="architecture.html">Architecture</a>' not in dashboard
 
     for page, app_script in ((drawing, "app.js"), (ocr, "ocr-studio.js"), (settings, "settings.js")):
