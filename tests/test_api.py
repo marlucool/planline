@@ -581,8 +581,11 @@ def test_web_ui_assets_and_architecture_notes_are_served() -> None:
     assert 'id="geometrySnap"' in page.text
     assert 'id="finishRoom"' in page.text
     assert 'id="roomArea"' in page.text
+    assert 'href="/studio-pro.css"' in page.text
+    assert 'src="/studio-tools.js" defer></script>' in page.text
 
     script = client.get("/app.js")
+
     assert "interpret-dimension-button" in script.text
     assert "compareSelectedWallToDimension" in script.text
     assert "user_two_point_reference" in script.text
