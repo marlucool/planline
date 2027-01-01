@@ -195,10 +195,10 @@
     </section>
     <section class="geometry-panel" id="manualGeometry" aria-labelledby="geometryHeading">
       <div class="geometry-heading"><strong id="geometryHeading">Wall geometry</strong><span id="geometryCount">No wall edges yet</span></div>
-      <section class="reconstruction-panel" aria-label="Generate dimension-driven wall draft">
-        <div class="reconstruction-panel-heading"><strong>Dimension-scaled wall draft</strong><span>Review required</span></div>
-        <button id="reconstructWalls" class="toolbar-button" type="button" disabled>Generate wall-edge draft</button>
-        <output id="reconstructionStatus" aria-live="polite">Please verify horizontal and vertical dimensions first.</output>
+      <section class="reconstruction-panel" aria-label="Automatic and dimension-scaled wall geometry">
+        <div class="reconstruction-panel-heading"><strong>Automatic wall geometry</strong><span>First pass appears on upload</span></div>
+        <button id="reconstructWalls" class="toolbar-button" type="button" disabled>Rebuild using verified dimensions</button>
+        <output id="reconstructionStatus" aria-live="polite">Upload a drawing to create an initial pixel-space wall preview. Verify horizontal and vertical dimensions to produce a calibrated draft.</output>
         <section id="junctionReview" class="junction-review hidden" aria-label="Review possible wall junctions">
           <div class="junction-review-heading">
             <strong>Possible wall junctions</strong>

@@ -228,6 +228,9 @@
               1,
               2
             ]
+          },
+          "created_by_auto_preview": {
+            "const": true
           }
         },
         "oneOf": [
@@ -239,6 +242,15 @@
           {
             "required": [
               "created_by_reconstruction",
+              "source_detection_id",
+              "detector_confidence",
+              "wall_orientation",
+              "wall_face_index"
+            ]
+          },
+          {
+            "required": [
+              "created_by_auto_preview",
               "source_detection_id",
               "detector_confidence",
               "wall_orientation",
@@ -331,10 +343,18 @@
           ],
           "properties": {
             "status": {
-              "const": "draft"
+              "type": "string",
+              "enum": [
+                "draft",
+                "preview"
+              ]
             },
             "geometry_kind": {
-              "const": "detected_wall_face_edges"
+              "type": "string",
+              "enum": [
+                "detected_wall_face_edges",
+                "automatic_unscaled_wall_face_preview"
+              ]
             },
             "segments": {
               "type": "array",
@@ -347,7 +367,6 @@
                   "start_px",
                   "end_px",
                   "source_page_index",
-                  "created_by_reconstruction",
                   "source_detection_id",
                   "detector_confidence",
                   "wall_orientation",
@@ -356,7 +375,7 @@
                 "properties": {
                   "id": {
                     "type": "string",
-                    "pattern": "^reconstructed-wall-[0-9]{4,}$"
+                    "pattern": "^(?:reconstructed-wall|auto-preview-wall)-[0-9]{4,}$"
                   },
                   "type": {
                     "const": "wall_segment"
@@ -426,35 +445,64 @@
                       1,
                       2
                     ]
+                  },
+                  "created_by_auto_preview": {
+                    "const": true
                   }
-                }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "created_by_reconstruction",
+                      "source_detection_id",
+                      "detector_confidence",
+                      "wall_orientation",
+                      "wall_face_index"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "created_by_auto_preview",
+                      "source_detection_id",
+                      "detector_confidence",
+                      "wall_orientation",
+                      "wall_face_index"
+                    ]
+                  }
+                ]
               }
             },
             "scale": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "pixels_per_mm_x",
-                "pixels_per_mm_y",
-                "source"
-              ],
-              "properties": {
-                "pixels_per_mm_x": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pixels_per_mm_x",
+                    "pixels_per_mm_y",
+                    "source"
+                  ],
+                  "properties": {
+                    "pixels_per_mm_x": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "pixels_per_mm_y": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "source": {
+                      "const": "confirmed_dimension_to_wall_associations"
+                    }
+                  }
                 },
-                "pixels_per_mm_y": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                },
-                "source": {
-                  "const": "confirmed_dimension_to_wall_associations"
+                {
+                  "type": "null"
                 }
-              }
+              ]
             },
             "measurements": {
               "type": "array",
-              "minItems": 2,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -565,7 +613,7 @@
             },
             "wall_regions_used": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 0
             },
             "warnings": {
               "type": "array",
@@ -625,7 +673,7 @@
                     "uniqueItems": true,
                     "items": {
                       "type": "string",
-                      "pattern": "^reconstructed-wall-[0-9]{4,}$"
+                      "pattern": "^(?:reconstructed-wall|auto-preview-wall)-[0-9]{4,}$"
                     }
                   },
                   "endpoint_count": {
@@ -650,7 +698,7 @@
                       "properties": {
                         "segment_id": {
                           "type": "string",
-                          "pattern": "^reconstructed-wall-[0-9]{4,}$"
+                          "pattern": "^(?:reconstructed-wall|auto-preview-wall)-[0-9]{4,}$"
                         },
                         "endpoint": {
                           "type": "string",
@@ -807,8 +855,84 @@
                   }
                 }
               }
+            },
+            "detected_wall_regions": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "draft"
+                  },
+                  "geometry_kind": {
+                    "const": "detected_wall_face_edges"
+                  }
+                },
+                "required": [
+                  "status",
+                  "geometry_kind"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "scale": {
+                    "type": "object"
+                  },
+                  "measurements": {
+                    "minItems": 2
+                  },
+                  "segments": {
+                    "items": {
+                      "required": [
+                        "created_by_reconstruction"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "preview"
+                  },
+                  "geometry_kind": {
+                    "const": "automatic_unscaled_wall_face_preview"
+                  }
+                },
+                "required": [
+                  "status",
+                  "geometry_kind"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "scale": {
+                    "type": "null"
+                  },
+                  "measurements": {
+                    "maxItems": 0
+                  },
+                  "segments": {
+                    "items": {
+                      "required": [
+                        "created_by_auto_preview"
+                      ]
+                    }
+                  },
+                  "opening_candidates": {
+                    "maxItems": 0
+                  }
+                }
+              }
+            }
+          ]
         }
       ]
     },

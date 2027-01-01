@@ -897,17 +897,38 @@ function syncReconstructionSegmentCopies() {
   if (!state.reconstruction || !Array.isArray(state.reconstruction.segments)) return;
   const live = new Map(
     state.geometry.segments
-      .filter((segment) => segment.created_by_reconstruction)
+      .filter((segment) => segment.created_by_reconstruction || segment.created_by_auto_preview)
       .map((segment) => [segment.id, segment])
   );
-  state.reconstruction.segments = state.reconstruction.segments.map((segment) => {
-    const current = live.get(segment.id);
-    return current ? {
-      ...segment,
-      start_px: { ...current.start_px },
-      end_px: { ...current.end_px }
-    } : segment;
-  });
+  const liveIds = new Set(live.keys());
+  // Drop topology suggestions that reference a deleted edge. If the removed
+  // edge was part of a joined pair, restore the surviving endpoint first.
+  state.reconstruction.junction_candidates = (state.reconstruction.junction_candidates || [])
+    .filter((candidate) => {
+      const references = candidate.endpoints || [];
+      const missingReference = references.some((reference) => !liveIds.has(reference.segment_id));
+      if (missingReference && candidate.review_status === "joined") {
+        for (const reference of references) {
+          const current = live.get(reference.segment_id);
+          if (current && ["start_px", "end_px"].includes(reference.endpoint) &&
+              reference.original_point_px) {
+            current[reference.endpoint] = { ...reference.original_point_px };
+          }
+        }
+      }
+      return !missingReference &&
+        (candidate.segment_ids || []).every((id) => liveIds.has(id));
+    });
+  state.reconstruction.segments = state.reconstruction.segments
+    .filter((segment) => liveIds.has(segment.id))
+    .map((segment) => {
+      const current = live.get(segment.id);
+      return {
+        ...segment,
+        start_px: { ...current.start_px },
+        end_px: { ...current.end_px }
+      };
+    });
 }
 
 function junctionCandidateHasConflict(candidate, candidateIndex) {
@@ -984,7 +1005,8 @@ function applyJunctionCandidate(index) {
   }
   const resolved = references.map((reference) => {
     const segment = state.geometry.segments.find((item) =>
-      item.id === reference.segment_id && item.created_by_reconstruction === true
+      item.id === reference.segment_id &&
+        (item.created_by_reconstruction === true || item.created_by_auto_preview === true)
     );
     const property = reference.endpoint;
     const current = segment && ["start_px", "end_px"].includes(property) ? segment[property] : null;
@@ -1016,7 +1038,8 @@ function undoJunctionCandidate(index) {
   if (!candidate || candidate.review_status !== "joined") return;
   for (const reference of candidate.endpoints || []) {
     const segment = state.geometry.segments.find((item) =>
-      item.id === reference.segment_id && item.created_by_reconstruction === true
+      item.id === reference.segment_id &&
+        (item.created_by_reconstruction === true || item.created_by_auto_preview === true)
     );
     if (!segment || !["start_px", "end_px"].includes(reference.endpoint)) {
       showNotice("Could not undo junction", "A referenced wall edge is missing. Reopen the source project or regenerate the draft.");
@@ -1033,11 +1056,12 @@ function undoJunctionCandidate(index) {
 
 function getReviewableRoomLoops() {
   const segments = (state.geometry.segments || []).filter((segment) =>
-    segment.created_by_reconstruction === true
+    segment.created_by_reconstruction === true || segment.created_by_auto_preview === true
   );
   const candidates = (state.reconstruction?.junction_candidates || [])
-    .filter((candidate) => candidate.review_status === "joined" &&
-      Array.isArray(candidate.endpoints) && candidate.endpoints.length === 2);
+    .filter((candidate) => ["pending", "joined"].includes(candidate.review_status || "pending") &&
+      Array.isArray(candidate.endpoints) && candidate.endpoints.length === 2 &&
+      (candidate.segment_ids || []).every((id) => segments.some((segment) => segment.id === id)));
   if (segments.length < 3 || candidates.length < 3) return [];
 
   const parent = new Map();
@@ -1178,7 +1202,8 @@ function renderRoomLoopReview() {
     const copy = document.createElement("div");
     copy.className = "junction-candidate-copy";
     const title = document.createElement("strong");
-    title.textContent = "Closed outline " + (index + 1) + " · " +
+    title.textContent = (state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+      ? "Possible outline " : "Closed outline ") + (index + 1) + " · " +
       candidate.segment_ids.length + " wall edges";
     const detail = document.createElement("small");
     const scaleX = state.reconstruction?.scale?.pixels_per_mm_x;
@@ -1186,8 +1211,11 @@ function renderRoomLoopReview() {
     const areaM2 = scaleX > 0 && scaleY > 0
       ? candidate.area_px2 / (scaleX * scaleY) / 1000000
       : null;
+    const pendingConnections = (state.reconstruction?.junction_candidates || [])
+      .filter((item) => item.review_status !== "joined").length;
     detail.textContent = areaM2 === null
-      ? Math.round(candidate.area_px2) + " px²"
+      ? Math.round(candidate.area_px2) + " px² · provisional source-pixel outline" +
+        (pendingConnections ? " · " + pendingConnections + " endpoint connection(s) still need review" : "")
       : areaM2.toFixed(2) + " m² · dimension-scaled draft";
     copy.append(title, detail);
     const button = document.createElement("button");
@@ -1399,15 +1427,17 @@ function renderGeometryQaReport() {
 function renderGeometryControls() {
   const geometry = state.geometry;
   const wallCount = geometry?.segments?.length || 0;
+  const autoPreviewCount = (geometry?.segments || []).filter((segment) => segment.created_by_auto_preview).length;
   const reconstructedCount = (geometry?.segments || []).filter((segment) => segment.created_by_reconstruction).length;
-  const manualCount = wallCount - reconstructedCount;
+  const manualCount = wallCount - reconstructedCount - autoPreviewCount;
   const roomCount = geometry?.rooms?.length || 0;
   const openingCount = geometry?.openings?.length || 0;
   const dimensionCount = collectReviewedDimensionAnnotations().length;
   if (!$("#geometryCount")) return;
   const geometryLabels = [];
   if (manualCount) geometryLabels.push(manualCount + " manual wall" + (manualCount === 1 ? "" : "s"));
-  if (reconstructedCount) geometryLabels.push(reconstructedCount + " detected draft");
+  if (autoPreviewCount) geometryLabels.push(autoPreviewCount + " automatic preview edge" + (autoPreviewCount === 1 ? "" : "s"));
+  if (reconstructedCount) geometryLabels.push(reconstructedCount + " dimension-scaled draft edge" + (reconstructedCount === 1 ? "" : "s"));
   if (openingCount) geometryLabels.push(openingCount + " opening marker" + (openingCount === 1 ? "" : "s"));
   $("#geometryCount").textContent = geometryLabels.join(" · ") || "No wall edges yet";
   $("#reconstructWalls").disabled = !state.result || PREVIEW_MODE;
@@ -1425,7 +1455,9 @@ function renderGeometryControls() {
   $("#exportGeometry").disabled = wallCount === 0 && roomCount === 0 && openingCount === 0;
   const noExportGeometry = wallCount === 0 && roomCount === 0 &&
     openingCount === 0 && dimensionCount === 0;
-  $("#exportDxf").disabled = PREVIEW_MODE || noExportGeometry;
+  const unscaledAutomaticPreview = autoPreviewCount > 0 &&
+    !state.reconstruction?.scale && !state.calibration?.applied;
+  $("#exportDxf").disabled = PREVIEW_MODE || noExportGeometry || unscaledAutomaticPreview;
   const geometryQaBundle = buildGeometryExportPayload();
   const geometryQaSignature = geometryQaBundle ? JSON.stringify(geometryQaBundle.payload) : null;
   if (state.geometryQaResult && state.geometryQaSignature !== geometryQaSignature) {
@@ -1434,7 +1466,7 @@ function renderGeometryControls() {
   }
   $("#assessGeometry").disabled = PREVIEW_MODE || !geometryQaBundle;
   renderGeometryQaReport();
-  $("#exportDwg").disabled = PREVIEW_MODE || noExportGeometry || !state.dwgAvailable;
+  $("#exportDwg").disabled = PREVIEW_MODE || noExportGeometry || !state.dwgAvailable || unscaledAutomaticPreview;
   $("#drawWallTool").classList.toggle("active-tool", geometry.mode === "draw_wall");
   $("#drawRoomTool").classList.toggle("active-tool", geometry.mode === "draw_room");
   $("#selectWallTool").classList.toggle("active-tool", geometry.mode === "select");
@@ -1797,7 +1829,10 @@ function undoManualWall() {
 function deleteSelectedManualWall() {
   if (!state.geometry.selectedId) return;
   state.geometry.segments = state.geometry.segments.filter((segment) => segment.id !== state.geometry.selectedId);
-  if (!state.geometry.segments.some((segment) => segment.created_by_reconstruction)) {
+  syncReconstructionSegmentCopies();
+  if (!state.geometry.segments.some((segment) =>
+    segment.created_by_reconstruction || segment.created_by_auto_preview
+  )) {
     state.reconstruction = null;
     $("#reconstructionStatus").textContent = "No generated wall edges remain.";
     $("#reconstructionStatus").dataset.state = "";
@@ -1817,6 +1852,67 @@ function clearManualWalls() {
   state.geometry.selectedId = null;
   renderGeometryControls();
   if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
+}
+
+async function generateAutomaticWallPreview(analysisResult = state.result) {
+  if (!analysisResult || PREVIEW_MODE) return;
+  const output = $("#reconstructionStatus");
+  output.dataset.state = "";
+  output.textContent = "Creating an initial wall outline from the detected wall regions…";
+  try {
+    const response = await fetch("/api/automatic-wall-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source_width: analysisResult.image.width,
+        source_height: analysisResult.image.height,
+        source_page_index: analysisResult.source?.page_index ?? 0,
+        detections: analysisResult.detections || []
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || "The automatic wall preview could not be created.");
+    // A late response from an earlier analysis must never replace the active
+    // drawing's geometry.
+    if (state.result !== analysisResult) return;
+
+    const retainedSegments = state.geometry.segments.filter(
+      (segment) => !segment.created_by_auto_preview && !segment.created_by_reconstruction
+    );
+    state.geometry.segments = [...retainedSegments, ...(result.segments || [])];
+    state.geometry.selectedId = null;
+    state.reconstruction = result;
+    state.dimensionGraphResult = null;
+    state.dimensionGraphSolvedGeometrySignature = null;
+    state.dimensionGraphAdjustmentUndo = null;
+    const networkResult = $("#dimensionNetworkResult");
+    networkResult.replaceChildren();
+    networkResult.classList.add("hidden");
+    networkResult.removeAttribute("data-status");
+    renderGeometryControls();
+
+    const edgeCount = result.segments?.length || 0;
+    const skipped = result.skipped_walls?.length || 0;
+    output.dataset.state = skipped || !edgeCount ? "warning" : "success";
+    output.textContent = edgeCount
+      ? "Automatically created " + edgeCount + " editable wall-face preview edges from " +
+        result.wall_regions_used + " detected wall regions. This preview is in source-image pixels, not millimetres. " +
+        (skipped ? skipped + " ambiguous/diagonal wall regions were skipped. " : "") +
+        "Verify the edges, then confirm dimensions and rebuild to establish the CAD scale."
+      : "No clear horizontal/vertical wall regions were detected, so no automatic edges were created. " +
+        "Try another image cleanup or detector threshold, or draw the missing walls manually.";
+    if (state.previewUrl) drawDetections(state.previewUrl, state.detections, state.result.image);
+    if (edgeCount) {
+      showNotice(
+        "Initial wall geometry created",
+        "Planline created a provisional pixel-space wall outline from the detected wall regions. Review it against the scan; verify dimensions before calibrated CAD export."
+      );
+    }
+  } catch (error) {
+    if (state.result !== analysisResult) return;
+    output.dataset.state = "error";
+    output.textContent = error.message || "The automatic wall preview could not be created.";
+  }
 }
 
 async function reconstructWallDraft() {
@@ -1869,7 +1965,9 @@ async function reconstructWallDraft() {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.detail || "The measured wall draft could not be built.");
 
-    const manualSegments = state.geometry.segments.filter((segment) => !segment.created_by_reconstruction);
+    const manualSegments = state.geometry.segments.filter(
+      (segment) => !segment.created_by_reconstruction && !segment.created_by_auto_preview
+    );
     state.geometry.segments = [...manualSegments, ...(result.segments || [])];
     state.geometry.selectedId = null;
     state.reconstruction = result;
@@ -2071,7 +2169,8 @@ function buildGeometryExportPayload() {
         id: segment.id,
         start_px: segment.start_px,
         end_px: segment.end_px,
-        source_detection_id: segment.created_by_reconstruction ? segment.source_detection_id : null
+        source_detection_id: segment.created_by_reconstruction || segment.created_by_auto_preview
+          ? segment.source_detection_id : null
       })),
       rooms: state.geometry.rooms.map((room) => ({
         id: room.id,
@@ -2253,10 +2352,12 @@ function exportManualGeometrySvg() {
     '" fill="rgba(36,132,100,0.12)" stroke="#248464" stroke-width="4" />'
   );
   const lines = state.geometry.segments.map((segment) =>
-    '<line id="' + segment.id + '" data-source="' + (segment.created_by_reconstruction ? "detected-wall-draft" : "manual") +
+    '<line id="' + segment.id + '" data-source="' +
+    (segment.created_by_reconstruction ? "detected-wall-draft" :
+      segment.created_by_auto_preview ? "automatic-wall-preview" : "manual") +
     '" x1="' + segment.start_px.x + '" y1="' + segment.start_px.y +
     '" x2="' + segment.end_px.x + '" y2="' + segment.end_px.y +
-    '" stroke="' + (segment.created_by_reconstruction ? "#c47734" : "#172b4d") +
+    '" stroke="' + (segment.created_by_reconstruction || segment.created_by_auto_preview ? "#c47734" : "#172b4d") +
     '" stroke-width="6" stroke-linecap="round" />'
   );
   const openingLines = state.geometry.openings.map((opening) =>
@@ -2272,8 +2373,11 @@ function exportManualGeometrySvg() {
     '" viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none">\n' +
     '  <metadata>Planline editable linework: ' + state.geometry.segments.length + ' wall edges, ' +
     state.geometry.rooms.length + ' room polygons and ' + state.geometry.openings.length + ' opening markers. Coordinates are in original source-image pixels. ' +
-    (state.reconstruction ? 'Wall draft uses X/Y scales derived from confirmed dimensions and remains unverified.' :
-      scaleX && scaleY ? 'Physical scale uses an explicit user reference; it is not verified geometry.' : 'No physical scale is embedded.') +
+    (state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+      ? 'Automatic wall preview remains in source-image pixels and is not metric geometry.'
+      : state.reconstruction ? 'Wall draft uses X/Y scales derived from confirmed dimensions and remains unverified.'
+        : scaleX && scaleY ? 'Physical scale uses an explicit user reference; it is not verified geometry.'
+          : 'No physical scale is embedded.') +
     '</metadata>\n  ' + elements + '\n</svg>';
   const blob = new Blob([svg], { type: "image/svg+xml" });
   const url = URL.createObjectURL(blob);
@@ -3467,6 +3571,10 @@ async function analyse() {
     $("#detectStep").classList.add("complete");
     renderResults(payload);
     updateWorkflow("review");
+    // Produce editable source-pixel wall-face candidates immediately. OCR and
+    // reviewed dimensions can later replace this provisional geometry with a
+    // metric-scaled draft; no unit scale is guessed here.
+    await generateAutomaticWallPreview(payload);
     if (state.ocrCapabilitiesPromise) await state.ocrCapabilitiesPromise;
     if (state.result === payload && state.ocrReady && payload.dimension_regions?.length) {
       void runOcrOnCandidates();
@@ -3504,8 +3612,10 @@ function buildReviewObject() {
       model: result.analysis_mode === "manual_geometry_only" ? "none" : "yolo_floorplan.pt",
       confidence_threshold: result.analysis_mode === "manual_geometry_only"
         ? null : result.confidence_threshold ?? 0.25,
-      status: state.reconstruction ? "dimension_constrained_wall_edge_draft" :
-        result.analysis_mode === "manual_geometry_only" ? "manual_geometry_only" : "candidate_detection_only",
+      status: state.reconstruction?.scale ? "dimension_constrained_wall_edge_draft" :
+        state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+          ? "automatic_unscaled_wall_preview"
+          : result.analysis_mode === "manual_geometry_only" ? "manual_geometry_only" : "candidate_detection_only",
       preprocessing: result.preprocessing || { brightness: 0, contrast: 1, method: "linear_intensity_only" },
       default_dimension_unit: $("#drawingDimensionUnit").value || null,
       ocr_model_id: state.ocrModelId,
@@ -3526,6 +3636,9 @@ function buildReviewObject() {
     })),
     manual_geometry: state.geometry.segments
       .filter((segment) => segment.created_by_user === true)
+      .map((segment) => ({ ...segment })),
+    automatic_wall_preview: state.geometry.segments
+      .filter((segment) => segment.created_by_auto_preview === true)
       .map((segment) => ({ ...segment })),
     dimension_driven_wall_draft: state.geometry.segments
       .filter((segment) => segment.created_by_reconstruction === true)
@@ -3604,9 +3717,11 @@ function buildReviewObject() {
         ? "No detector candidates or measured dimensions are present in this manual-only project."
         : "Bounding boxes are detector candidates, not measured wall geometry.",
       "Manual wall segments are user-created linework and have not been independently validated or topologically connected.",
-      state.reconstruction
+      state.reconstruction?.scale
         ? "Dimension-constrained detected wall-face edges are included as editable draft geometry. They are not topologically joined or certified, and no room, opening or diagonal-wall reconstruction is included."
-        : "No dimension-constrained CAD geometry has been generated."
+        : state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
+          ? "An automatic pixel-space wall-face preview is included. It is not metric CAD geometry; dimension verification is required before scaled reconstruction or DXF/DWG export."
+          : "No automatic wall geometry has been generated."
     ]
   };
   return review;
@@ -3923,17 +4038,36 @@ async function restoreProjectReview(review, isCurrentProject = () => true) {
 
 
 function isValidReconstructionState(reconstruction, segments, analysisResult) {
-  const generated = (Array.isArray(segments) ? segments : [])
-    .filter((segment) => segment?.created_by_reconstruction === true);
-  if (!generated.length) return reconstruction == null;
-  if (!reconstruction || reconstruction.status !== "draft" ||
-      !Number.isFinite(reconstruction.scale?.pixels_per_mm_x) ||
-      reconstruction.scale.pixels_per_mm_x <= 0 ||
-      !Number.isFinite(reconstruction.scale?.pixels_per_mm_y) ||
-      reconstruction.scale.pixels_per_mm_y <= 0 ||
-      !Array.isArray(reconstruction.measurements) ||
-      reconstruction.measurements.length < 2 ||
-      !Array.isArray(reconstruction.segments)) return false;
+  const allSegments = Array.isArray(segments) ? segments : [];
+  const generated = allSegments.filter((segment) => segment?.created_by_reconstruction === true);
+  const automaticPreview = allSegments.filter((segment) => segment?.created_by_auto_preview === true);
+  const isAutomaticPreview = reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview";
+
+  if (!reconstruction) return generated.length === 0 && automaticPreview.length === 0;
+  if (isAutomaticPreview) {
+    if (generated.length > 0 || reconstruction.status !== "preview" ||
+        reconstruction.scale !== null ||
+        !Array.isArray(reconstruction.measurements) || reconstruction.measurements.length !== 0 ||
+        !Array.isArray(reconstruction.skipped_dimensions) ||
+        !Array.isArray(reconstruction.skipped_walls) ||
+        !Array.isArray(reconstruction.warnings) || !Array.isArray(reconstruction.segments)) return false;
+    if (reconstruction.segments.length !== automaticPreview.length) return false;
+  } else {
+    if (automaticPreview.length > 0 || !generated.length ||
+        reconstruction.status !== "draft" ||
+        reconstruction.geometry_kind !== "detected_wall_face_edges" ||
+        !Number.isFinite(reconstruction.scale?.pixels_per_mm_x) ||
+        reconstruction.scale.pixels_per_mm_x <= 0 ||
+        !Number.isFinite(reconstruction.scale?.pixels_per_mm_y) ||
+        reconstruction.scale.pixels_per_mm_y <= 0 ||
+        !Array.isArray(reconstruction.measurements) ||
+        reconstruction.measurements.length < 2 ||
+        !Array.isArray(reconstruction.segments)) return false;
+  }
+  const expectedGenerated = isAutomaticPreview ? automaticPreview : generated;
+  const sourceSegmentIds = new Set(expectedGenerated.map((segment) => segment.id));
+  if (!reconstruction.segments.every((segment) => sourceSegmentIds.has(segment.id)) ||
+      new Set(reconstruction.segments.map((segment) => segment.id)).size !== reconstruction.segments.length) return false;
   const wallIds = new Set((analysisResult?.detections || [])
     .filter((item) => item.class_name === "wall")
     .map((item) => item.id));
@@ -3987,7 +4121,7 @@ function isValidReconstructionState(reconstruction, segments, analysisResult) {
     if (!validReferences) return false;
     if (candidate.review_status === "joined") {
       return candidate.endpoints.every((reference) => {
-        const segment = generated.find((item) => item.id === reference.segment_id);
+        const segment = expectedGenerated.find((item) => item.id === reference.segment_id);
         const point = segment?.[reference.endpoint];
         return point && Math.hypot(
           point.x - candidate.point_px.x,
@@ -3997,9 +4131,14 @@ function isValidReconstructionState(reconstruction, segments, analysisResult) {
     }
     return true;
   });
-  return validMeasurements && validJunctions && validOpeningCandidates && generated.every((segment) =>
-    wallIds.has(segment.source_detection_id) && draftIds.has(segment.id)
+  const validSourceSegments = expectedGenerated.every((segment) =>
+    wallIds.has(segment.source_detection_id) &&
+    draftIds.has(segment.id) &&
+    Number.isFinite(segment.detector_confidence) &&
+    segment.detector_confidence >= 0 && segment.detector_confidence <= 1 &&
+    ["horizontal", "vertical"].includes(segment.wall_orientation)
   );
+  return validMeasurements && validJunctions && validOpeningCandidates && validSourceSegments;
 }
 
 function isValidProjectGeometry(project) {
@@ -4027,13 +4166,18 @@ function isValidProjectGeometry(project) {
     point.y <= project.analysis_result.image.height;
   const validSegments = segments.every((segment) => {
     const manual = segment?.created_by_user === true && hasSafeNumericSuffix(segment.id, "manual-wall");
-    const reconstructed = segment?.created_by_reconstruction === true &&
-      /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") &&
-      typeof segment.source_detection_id === "string" &&
+    const hasDetectionProvenance = typeof segment?.source_detection_id === "string" &&
+      /^det-[0-9]{3,}$/.test(segment.source_detection_id) &&
       Number.isFinite(segment.detector_confidence) &&
       segment.detector_confidence >= 0 && segment.detector_confidence <= 1 &&
-      ["horizontal", "vertical"].includes(segment.wall_orientation);
-    if (!segment || typeof segment.id !== "string" || (!manual && !reconstructed) ||
+      ["horizontal", "vertical"].includes(segment.wall_orientation) &&
+      [1, 2].includes(segment.wall_face_index);
+    const reconstructed = segment?.created_by_reconstruction === true &&
+      /^reconstructed-wall-[0-9]{4,}$/.test(segment.id || "") && hasDetectionProvenance;
+    const automaticPreview = segment?.created_by_auto_preview === true &&
+      /^auto-preview-wall-[0-9]{4,}$/.test(segment.id || "") && hasDetectionProvenance;
+    if (!segment || typeof segment.id !== "string" ||
+        (!manual && !reconstructed && !automaticPreview) ||
         ids.has(segment.id) || segment.type !== "wall_segment" ||
         !Number.isInteger(segment.source_page_index) || segment.source_page_index !== pageIndex) return false;
     ids.add(segment.id);
@@ -4129,10 +4273,13 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
     state.reconstruction = project.reconstruction && typeof project.reconstruction === "object"
       ? project.reconstruction : null;
     syncReconstructionSegmentCopies();
-    $("#reconstructionStatus").textContent = state.reconstruction
+    $("#reconstructionStatus").textContent = state.reconstruction?.geometry_kind === "automatic_unscaled_wall_face_preview"
       ? "Restored " + (state.reconstruction.segments?.length || 0) +
-        " generated wall-face edges. Inspect them before exporting."
-      : "Analyse a drawing, verify horizontal and vertical dimensions, and confirm their wall pairs.";
+        " automatic pixel-space wall-preview edges. Verify dimensions before calibrated CAD export."
+      : state.reconstruction
+        ? "Restored " + (state.reconstruction.segments?.length || 0) +
+          " generated wall-face edges. Inspect them before exporting."
+        : "Analyse a drawing to create an initial wall preview, then verify dimensions and confirm their wall pairs.";
     $("#reconstructionStatus").dataset.state = state.reconstruction ? "warning" : "";
     state.geometry.nextId = nextProjectIdCounter(
       project.geometry_next_id, state.geometry.segments, "manual-wall"
@@ -4172,12 +4319,16 @@ async function openProjectFile(file, requestId = ++projectOpenGeneration, preser
       const staleIds = new Set(restoreSummary.staleDimensionIds);
       const undoGeometry = Array.isArray(state.dimensionGraphAdjustmentUndo?.geometryBefore)
         ? state.dimensionGraphAdjustmentUndo.geometryBefore : state.geometry.segments;
-      state.geometry.segments = undoGeometry.filter((segment) => !segment.created_by_reconstruction);
-      state.reconstruction = null;
+      if (state.reconstruction?.geometry_kind !== "automatic_unscaled_wall_face_preview") {
+        state.geometry.segments = undoGeometry.filter((segment) =>
+          !segment.created_by_reconstruction && !segment.created_by_auto_preview
+        );
+        state.reconstruction = null;
       state.dimensionGraphAdjustmentUndo = null;
-      $("#reconstructionStatus").textContent =
-        "The saved dimension-driven draft was not restored because one or more cached measurements failed current revalidation.";
-      $("#reconstructionStatus").dataset.state = "warning";
+        $("#reconstructionStatus").textContent =
+          "The saved dimension-driven draft was not restored because one or more cached measurements failed current revalidation.";
+        $("#reconstructionStatus").dataset.state = "warning";
+      }
       syncReconstructionSegmentCopies();
       const graph = collectDimensionGraphForm();
       graph.constraints = graph.constraints.filter((item) =>
@@ -4526,6 +4677,7 @@ function dimensionGeometrySignature(
       id: segment.id,
       source_detection_id: segment.source_detection_id || null,
       created_by_reconstruction: segment.created_by_reconstruction === true,
+      created_by_auto_preview: segment.created_by_auto_preview === true,
       wall_orientation: segment.wall_orientation || null,
       wall_face_index: segment.wall_face_index || null,
       start_px: segment.start_px,

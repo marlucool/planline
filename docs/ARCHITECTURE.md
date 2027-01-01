@@ -18,6 +18,7 @@ The active application is served from the `web/` directory by the local FastAPI 
 | Input | PNG, JPG, WEBP, TIFF and PDF; explicit multi-page PDF page selection; bounded upload and decoded-image dimensions |
 | Scan preparation | Opt-in conservative near-axis rotation correction up to 15°; original upload and corrected-raster provenance retained; perspective correction not implemented |
 | Detection | Bundled YOLO model proposes wall, dimension-line and dimension-value regions |
+| Automatic wall preview | Immediately after upload detection, axis-aligned wall regions become editable, unscaled source-pixel wall-face edges; endpoint joins and room-loop candidates remain review-gated |
 | Review | Overlay, zoom, confidence threshold, class filtering, candidate selection, crops, manual transcription and versioned review JSON |
 | OCR inference | Optional local PaddleOCR recognition on dimension crops; output is an unverified suggestion until a person checks it |
 | OCR Studio | Verified crop library, crop editor, review/CSV+ZIP import and export, source-/writer-grouped splits, quality audits, training-job orchestration and held-out benchmark reporting |
@@ -40,18 +41,19 @@ flowchart TD
   A[Scanned plan or PDF] --> B[Local workspace upload]
   B --> C[Bounded decode / selected PDF page]
   C --> D[YOLO candidate detection]
-  D --> E[Review boxes and dimension crops]
-  E --> F[Optional local PaddleOCR suggestions]
-  E --> G[Human review and transcription]
-  F --> G
-  G --> H[Confirm text, units, line and wall span]
-  H --> I[Dimension checks and X/Y constraint graph]
-  I --> J[Review-gated wall-face draft]
-  J --> K[Manual geometry correction]
-  K --> L[SVG / DXF export]
-  L --> M[Optional ODA conversion to DWG]
-  G --> N[Verified OCR crop dataset]
-  N --> O[Grouped splits, training and held-out evaluation]
+  D --> E[Automatic unscaled wall-face preview]
+  E --> F[Review detections, endpoint joins and room-loop candidates]
+  F --> G[Dimension crops and transcription review]
+  G --> H[Optional local PaddleOCR suggestions]
+  G --> I[Confirm text, units, line and wall span]
+  H --> I
+  I --> J[Dimension checks and X/Y constraint graph]
+  J --> K[Dimension-scaled wall-face draft]
+  K --> L[Manual geometry correction]
+  L --> M[SVG / calibrated DXF export]
+  M --> N[Optional ODA conversion to DWG]
+  I --> O[Verified OCR crop dataset]
+  O --> P[Grouped splits, training and held-out evaluation]
 ```
 
 The API uses bounded image decoding and explicit PDF page selection. Uploads are parsed by the web framework before the endpoint's application-level size check; multipart parsing can therefore spool data to temporary storage. Do not describe the upload path as memory-only. For sensitive drawings, keep the service local, review temporary-file handling and use appropriate request-body limits at the server boundary.
@@ -71,6 +73,7 @@ The following routes are provided by the local FastAPI backend. Core application
 | `POST /api/validate-dimension-chain` | Check the arithmetic of a manually supplied dimension chain. |
 | `POST /api/solve-dimension-constraints` | Solve explicitly reviewed X/Y constraints and report conflicts or unresolved spans. |
 | `POST /api/reconstruct-wall-draft` | Generate reviewable wall-face draft edges from verified dimensions and associations. |
+| `POST /api/automatic-wall-preview` | Turn axis-aligned wall detections into editable, unscaled source-pixel wall-face preview edges immediately after upload analysis. |
 | `POST /api/geometry-qa` | Assess a geometry snapshot for draft DXF export readiness without modifying it; measured-CAD certification is always false. |
 | `POST /api/export-dxf` | Export reviewed geometry and annotations as layered DXF. |
 | `GET /api/dwg-capability` | Report whether the optional ODA File Converter is available. |

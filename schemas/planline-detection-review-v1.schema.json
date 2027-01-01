@@ -75,7 +75,8 @@
           "type": "string",
           "enum": [
             "candidate_detection_only",
-            "dimension_constrained_wall_edge_draft"
+            "dimension_constrained_wall_edge_draft",
+            "automatic_unscaled_wall_preview"
           ]
         },
         "coordinate_system": {
@@ -1541,6 +1542,100 @@
             "minimum": 0
           },
           "created_by_user": {
+            "const": true
+          }
+        }
+      }
+    },
+    "automatic_wall_preview": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "start_px",
+          "end_px",
+          "source_page_index",
+          "source_detection_id",
+          "detector_confidence",
+          "wall_orientation",
+          "wall_face_index",
+          "created_by_auto_preview"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^auto-preview-wall-[0-9]{4,}$"
+          },
+          "type": {
+            "const": "wall_segment"
+          },
+          "start_px": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "end_px": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "source_page_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_detection_id": {
+            "type": "string",
+            "pattern": "^det-[0-9]{3,}$"
+          },
+          "detector_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "wall_orientation": {
+            "type": "string",
+            "enum": [
+              "horizontal",
+              "vertical"
+            ]
+          },
+          "wall_face_index": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "created_by_auto_preview": {
             "const": true
           }
         }
