@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1118">
-  <meta name="description" content="Planline Studio turns scanned floor plans into editable, reviewable 2D drawing projects.">
+  <meta name="theme-color" content="#10171e">
+  <meta name="description" content="Planline drawing workspace: inspect floor-plan scans, review candidate detections, verify dimensions and create manual 2D geometry.">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <title>Planline Studio — Drawing workspace</title>
@@ -29,7 +29,7 @@
     <a class="brand" href="/" aria-label="Planline dashboard"><img class="brand-mark" src="/icon.svg" alt=""><span class="brand-wordmark">planline<span class="brand-dot">.</span><small>STUDIO</small></span></a>
     <div class="top-meta"><span class="local-dot" id="apiDot"></span><span id="apiStatus">Checking local API…</span><span class="divider">/</span> 2D workspace</div>
     <button class="nav-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="primaryNavigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <nav class="top-links" id="primaryNavigation" aria-label="Primary navigation"><a class="repo-link" href="/dashboard"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/></svg><span>Projects</span></a><a class="repo-link active" href="/drawing" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 7 6.5-3.5L21 7v10l-6.5 3.5L3 17z"/><path d="M9.5 3.5V14l5 6.5M3 7l11.5 4.5L21 7"/></svg><span>Drawing</span></a><a class="repo-link" href="/ocr"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"/><path d="M7.5 8h9M7.5 12h5M7.5 16h8"/></svg><span>OCR Studio</span></a><a class="repo-link" href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg><span>Settings</span></a><a class="repo-link" href="/documentation"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 0-3 0z"/><path d="M5 4.5v15M8 8h7M8 12h7"/></svg><span>Documentation</span></a><button id="themeToggle" class="toolbar-button theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.7 8.7 0 1 0 20.2 15.1Z"/></svg></button></nav>
+    <nav class="top-links" id="primaryNavigation" aria-label="Primary navigation"><a class="repo-link" href="/dashboard">Projects</a><a class="repo-link active" href="/drawing" aria-current="page">Drawing</a><a class="repo-link" href="/ocr">OCR Studio</a><a class="repo-link" href="/settings">Settings</a><a class="repo-link" href="/documentation">Documentation</a><button id="themeToggle" class="toolbar-button theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.7 8.7 0 1 0 20.2 15.1Z"/></svg></button></nav>
   </header>
   <main id="mainContent">
     <section class="intro">
@@ -81,43 +81,7 @@
         <div class="drawing-footer"><span id="imageDimensions">No source dimensions</span><span id="detectionCount">0 detected regions</span><span class="result-status" id="resultStatus">NOT ANALYSED</span></div>
 
     <div class="notice" id="notice"><b>No drawing yet</b><span>Import a plan to find walls and dimensions.</span></div>
-    
-      </section>
-      <aside class="sidebar-tools" aria-label="Secondary drawing controls">
-        <details class="advanced-options">
-          <summary>Advanced image options <span>Threshold · brightness · contrast</span></summary>
-        <div class="confidence-control">
-          <label for="confidenceThreshold">Detector threshold <output id="confidenceValue">0.25</output></label>
-          <input id="confidenceThreshold" type="range" min="0.05" max="0.80" step="0.05" value="0.25">
-          <small>Lower values show more candidates.</small>
-        </div>
-        <section class="image-cleanup-panel" aria-labelledby="cleanupHeading">
-          <div class="cleanup-heading"><strong id="cleanupHeading">Image cleanup</strong><button id="resetImageCleanup" class="toolbar-button" type="button">Reset</button></div>
-          <label for="brightnessControl">Brightness <output id="brightnessValue">0</output></label>
-          <input id="brightnessControl" type="range" min="-100" max="100" step="5" value="0">
-          <label for="contrastControl">Contrast <output id="contrastValue">1.00×</output></label>
-          <input id="contrastControl" type="range" min="0.5" max="2" step="0.05" value="1">
-          <label class="deskew-option" for="deskewControl">
-            <input id="deskewControl" type="checkbox">
-            <span><strong>Correct slight scan rotation</strong><small>Estimate and correct near-axis skew up to 15° before detection. This does not correct perspective distortion.</small></span>
-          </label>
-          <output id="deskewStatus" class="deskew-status" aria-live="polite">Off. The uploaded image will be analysed without rotation correction.</output>
-          
-        </section>
-        </details>
-
-        <div class="privacy-note"><span class="lock">▣</span><span><strong>Local processing</strong><br>Requests may use temporary storage.</span></div>
-        <details class="pipeline-details">
-          <summary class="panel-heading section-gap"><span>Pipeline status</span></summary>
-        <ol class="pipeline">
-          <li id="sourceStep"><span class="pipeline-num">01</span><span><b>Image import</b></span><i aria-label="Not started">○</i></li>
-          <li id="detectStep"><span class="pipeline-num">02</span><span><b>Object detection</b></span><i>○</i></li>
-          <li><span class="pipeline-num">03</span><span><b>Dimension OCR</b></span><i>◇</i></li>
-          <li><span class="pipeline-num">04</span><span><b>Dimension association</b></span><i>◇</i></li>
-          <li><span class="pipeline-num">05</span><span><b>Wall-edge draft</b></span><i>◇</i></li>
-        </ol>
-        </details>
-      <section class="results" id="candidateReview">
+    <section class="results" id="candidateReview">
       <div class="results-head"><div><p class="eyebrow">03 / REVIEW DETECTIONS</p><h2>Candidate regions</h2></div></div>
       
       <div class="summary hidden" id="summary"></div>
@@ -170,6 +134,56 @@
         <p>Detection finds candidate boxes; it does not measure the building. Dimension-to-wall matches are geometric suggestions, not verified measurements or CAD geometry. Check every transcription, line and wall pair against the drawing before using it.</p>
       </details>
     </section>
+      </section>
+      <aside class="sidebar-tools" aria-label="Secondary drawing controls">
+        <details class="advanced-options">
+          <summary>Advanced image options <span>Threshold · brightness · contrast</span></summary>
+        <div class="confidence-control">
+          <label for="confidenceThreshold">Detector threshold <output id="confidenceValue">0.25</output></label>
+          <input id="confidenceThreshold" type="range" min="0.05" max="0.80" step="0.05" value="0.25">
+          <small>Lower values show more candidates.</small>
+        </div>
+        <section class="image-cleanup-panel" aria-labelledby="cleanupHeading">
+          <div class="cleanup-heading"><strong id="cleanupHeading">Image cleanup</strong><button id="resetImageCleanup" class="toolbar-button" type="button">Reset</button></div>
+          <label for="brightnessControl">Brightness <output id="brightnessValue">0</output></label>
+          <input id="brightnessControl" type="range" min="-100" max="100" step="5" value="0">
+          <label for="contrastControl">Contrast <output id="contrastValue">1.00×</output></label>
+          <input id="contrastControl" type="range" min="0.5" max="2" step="0.05" value="1">
+          <label class="deskew-option" for="deskewControl">
+            <input id="deskewControl" type="checkbox">
+            <span><strong>Correct slight scan rotation</strong><small>Estimate and correct near-axis skew up to 15° before detection. This does not correct perspective distortion.</small></span>
+          </label>
+          <output id="deskewStatus" class="deskew-status" aria-live="polite">Off. The uploaded image will be analysed without rotation correction.</output>
+          
+        </section>
+        </details>
+
+        <div class="privacy-note"><span class="lock">▣</span><span><strong>Local processing</strong><br>Requests may use temporary storage.</span></div>
+        <details class="pipeline-details">
+          <summary class="panel-heading section-gap"><span>Pipeline status</span></summary>
+        <ol class="pipeline">
+          <li id="sourceStep"><span class="pipeline-num">01</span><span><b>Image import</b></span><i aria-label="Not started">○</i></li>
+          <li id="detectStep"><span class="pipeline-num">02</span><span><b>Object detection</b></span><i>○</i></li>
+          <li><span class="pipeline-num">03</span><span><b>Dimension OCR</b></span><i>◇</i></li>
+          <li><span class="pipeline-num">04</span><span><b>Dimension association</b></span><i>◇</i></li>
+          <li><span class="pipeline-num">05</span><span><b>Wall-edge draft</b></span><i>◇</i></li>
+        </ol>
+        </details>
+      </aside>
+      <nav class="studio-tool-rail" aria-label="Drawing tools">
+        <span class="tool-rail-caption">TOOLS</span>
+        <button class="tool-rail-button is-active" type="button" data-proxy-action="selectWallTool" aria-label="Select tool" aria-pressed="true" title="Select tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 3 13 11-6 .5-3 5.5L6 3Z"/></svg><span>Select</span></button>
+        <button class="tool-rail-button" type="button" data-proxy-action="drawWallTool" aria-label="Draw wall" aria-pressed="false" title="Draw wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 18 4M7 21 21 7M3 15l6 6M15 3l6 6"/></svg><span>Wall</span></button>
+        <button class="tool-rail-button" type="button" data-proxy-action="drawRoomTool" aria-label="Draw room" aria-pressed="false" title="Draw room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10l6 6v10H4zM14 4v6h6"/></svg><span>Room</span></button>
+        <span class="tool-rail-divider"></span>
+        <button class="tool-rail-button" type="button" data-proxy-action="zoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+        <button class="tool-rail-button" type="button" data-proxy-action="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
+        <button class="tool-rail-button" type="button" data-proxy-action="fitView" aria-label="Fit drawing" title="Fit drawing">Fit</button>
+        <span class="tool-rail-divider"></span>
+        <button class="tool-rail-button" type="button" data-proxy-action="overlayToggle" aria-label="Toggle detection overlays" title="Toggle detection overlays">Overlay</button>
+      </nav>
+    </section>
+
 
     <details class="advanced-workflow-tools" id="advancedGeometryTools"><summary><span>Scale &amp; geometry tools</span><small>Scale · walls · rooms · export</small></summary><div class="advanced-workflow-content">
     <section class="calibration-panel" aria-labelledby="calibrationHeading">
@@ -281,107 +295,72 @@
       </section>
     </section></div></details>
 
-    <section class="geometry-panel" id="manualGeometry" aria-labelledby="geometryHeading">
-      <div class="geometry-heading"><strong id="geometryHeading">Wall geometry</strong><span id="geometryCount">No wall edges yet</span></div>
-      <section class="reconstruction-panel" aria-label="Generate dimension-driven wall draft">
-        <div class="reconstruction-panel-heading"><strong>Dimension-scaled wall draft</strong><span>Review required</span></div>
-        <button id="reconstructWalls" class="toolbar-button" type="button" disabled>Generate wall-edge draft</button>
-        <output id="reconstructionStatus" aria-live="polite">Please verify horizontal and vertical dimensions first.</output>
-        <section id="junctionReview" class="junction-review hidden" aria-label="Review possible wall junctions">
-          <div class="junction-review-heading">
-            <strong>Possible wall junctions</strong>
-            <span id="junctionReviewSummary">No candidates</span>
+    <details class="chain-checker" id="chainChecker">
+      <summary>
+        <span class="eyebrow">04 / MANUAL MEASUREMENT CHECK</span>
+        <strong>Check a dimension chain </strong>
+      </summary>
+      <div class="chain-content">
+        <p class="chain-explainer">Compares verified segments with the overall dimension.</p>
+        <div class="chain-segments-heading"><strong>Segment dimensions</strong><button id="addSegment" class="toolbar-button" type="button">＋ Add segment</button></div>
+        <div id="chainSegments" class="chain-segments">
+          <div class="chain-segment-row">
+            <label class="chain-value-label">Segment 1 <input class="segment-value" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter value"></label>
+            <label class="chain-verify-label"><input class="segment-verified" type="checkbox"> Verified</label>
+            <button class="remove-segment toolbar-button" type="button" aria-label="Remove segment 1" disabled>×</button>
           </div>
-          <p>Confirm matching endpoints.</p>
-          <div id="junctionCandidateList" class="junction-candidate-list"></div>
-        </section>
-        <section id="roomLoopReview" class="junction-review hidden" aria-label="Review possible room boundaries">
-          <div class="junction-review-heading">
-            <strong>Possible room boundaries</strong>
-            <span id="roomLoopReviewSummary">No closed loops</span>
-          </div>
-          <p>Review before adding a room.</p>
-          <div id="roomLoopCandidateList" class="junction-candidate-list"></div>
-        </section>
-        <section id="openingReview" class="junction-review hidden" aria-label="Review possible openings">
-          <div class="junction-review-heading">
-            <strong>Possible openings</strong>
-            <span id="openingReviewSummary">No candidates</span>
-          </div>
-          <p>Identify each gap.</p>
-          <div id="openingCandidateList" class="junction-candidate-list"></div>
-        </section>
-      </section>
-      <section id="geometryDetails" class="geometry-tools-details" aria-labelledby="geometryToolsHeading">
-        <div class="geometry-tools-heading">
-          <strong id="geometryToolsHeading">Walls, rooms and export</strong>
-          
         </div>
-      <label class="geometry-snap"><input id="geometrySnap" type="checkbox" checked> Snap to endpoints and room corners (10 px)</label>
-      <div class="geometry-tools">
-        <button id="drawWallTool" class="toolbar-button" type="button" disabled>Draw wall</button>
-        <button id="selectWallTool" class="toolbar-button active-tool" type="button" disabled>Select</button>
-      </div>
-      <div class="geometry-tools">
-        <button id="undoWall" class="toolbar-button" type="button" disabled>Undo last drawn</button>
-        <button id="deleteWall" class="toolbar-button" type="button" disabled>Delete selected</button>
-      </div>
-      <div class="geometry-tools">
-        <button id="clearWalls" class="toolbar-button" type="button" disabled>Clear all</button>
-        <button id="exportGeometry" class="toolbar-button" type="button" disabled>Export SVG</button>
-        <button id="assessGeometry" class="toolbar-button" type="button" disabled>Check export readiness</button>
-        <button id="exportDxf" class="toolbar-button" type="button" disabled>Export DXF</button>
-        <button id="exportDwg" class="toolbar-button" type="button" disabled>Export DWG</button>
-      </div>
-      <details class="geometry-export-details"><summary>Export details</summary><p>DXF contains manual geometry, generated wall drafts, reviewed openings and confirmed dimensions. Dimension annotations are editable lines and text, not associative CAD dimensions, and require a metric scale.</p></details>
-      <output id="dwgStatus" class="dwg-status" aria-live="polite">Checking optional DWG converter…</output>
-      <output id="wallLength" aria-live="polite">Select a wall for its length.</output>
-      <section class="wall-dimension-check" aria-label="Compare a selected wall with a verified dimension">
-        <strong>Check a wall against a written dimension</strong>
-        <p>Compare with a verified dimension.</p>
-        <label for="wallDimensionSelect">Verified linear dimension<select id="wallDimensionSelect" disabled><option value="">Interpret and verify a dimension first…</option></select></label>
-        <div class="wall-dimension-check-controls">
-          <label for="wallDimensionTolerance">Tolerance (%)<input id="wallDimensionTolerance" type="number" min="0" max="10" step="0.1" value="1.0"></label>
-          <button id="checkWallDimension" class="toolbar-button" type="button" disabled>Compare selected wall</button>
+        <div class="chain-overall-grid">
+          <label>Overall dimension <input id="overallValue" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter overall value"></label>
+          <label>Unit <select id="chainUnit"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option></select></label>
+          <label>Tolerance (same unit) <input id="chainTolerance" type="number" min="0" step="any" value="0" inputmode="decimal"></label>
+          <label class="chain-verify-label overall-verify"><input id="overallVerified" type="checkbox"> Overall verified</label>
         </div>
-        <output id="wallDimensionResult" aria-live="polite">Select a wall and a verified dimension.</output>
-      </section>
-
-      <output id="geometryStatus" aria-live="polite">Draw or generate wall edges.</output>
-      <section id="geometryQaPanel" class="geometry-qa-panel hidden" aria-label="Geometry export readiness">
-        <strong id="geometryQaHeading">Draft export assessment</strong>
-        <p id="geometryQaSummary"></p>
-        <ul id="geometryQaChecks"></ul>
-      </section>
-      <div class="room-heading"><strong>Manual room boundaries</strong><span id="roomCount">0 rooms</span></div>
-      <p>Select each corner, then finish.</p>
-      <div class="geometry-tools">
-        <button id="drawRoomTool" class="toolbar-button" type="button" disabled>Draw room</button>
-        <button id="finishRoom" class="toolbar-button" type="button" disabled>Finish room</button>
+        <button id="checkChain" class="primary-button chain-submit" type="button">Check dimension chain <span>→</span></button>
+        <div id="chainResult" class="chain-result hidden" aria-live="polite"></div>
       </div>
-      <div class="geometry-tools">
-        <button id="cancelRoom" class="toolbar-button" type="button" disabled>Cancel outline</button>
-        <button id="deleteRoom" class="toolbar-button" type="button" disabled>Delete room</button>
-        <button id="clearRooms" class="toolbar-button" type="button" disabled>Clear rooms</button>
+    </details>
+
+    <details class="chain-checker dimension-network-checker" id="dimensionNetworkDetails">
+      <summary>
+        <span class="eyebrow">05 / GLOBAL DIMENSION NETWORK</span>
+        <strong>Solve linked measurements </strong>
+      </summary>
+      <div class="chain-content">
+        <details class="network-guidance"><summary>How the network solver works</summary><p>Use consistent point names (A, B, C) and enter each measured span. Only checked dimensions are used. Missing values may be suggested only when another verified route connects the same endpoints. A complete, consistent X/Y network can adjust referenced wall regions while preserving thickness; the adjustment can be undone.</p></details>
+        <div class="dimension-network-settings">
+          <label class="dimension-network-nodes">Point IDs (optional)
+            <input id="dimensionGraphNodes" type="text" maxlength="8000" placeholder="A, B, C, D">
+          </label>
+          <label class="dimension-network-tolerance">Consistency tolerance (mm)
+            <input id="dimensionGraphTolerance" type="number" min="0" step="any" value="0.5" inputmode="decimal">
+          </label>
+        </div>
+        <div class="dimension-import-row">
+          <button id="importReviewedDimensions" class="toolbar-button" type="button">Import verified drawing dimensions</button>
+          <small>Imports verified dimension matches only.</small>
+        </div>
+        <div class="chain-segments-heading">
+          <strong>Dimension constraints</strong>
+          <button id="addDimensionConstraint" class="toolbar-button" type="button">＋ Add measurement</button>
+        </div>
+        <div id="dimensionConstraintRows" class="dimension-constraint-rows">
+          <div class="dimension-constraint-row">
+            <label>Reference <input class="constraint-id" type="text" maxlength="80" value="dim-1" placeholder="e.g. dim-1"></label>
+            <label>From point <input class="constraint-start" type="text" maxlength="80" placeholder="A"></label>
+            <label>To point <input class="constraint-end" type="text" maxlength="80" placeholder="B"></label>
+            <label>Axis <select class="constraint-axis"><option value="x">X</option><option value="y">Y</option></select></label>
+            <label>Direction <select class="constraint-direction"><option value="forward">From → To</option><option value="reverse">To → From</option></select></label>
+            <label>Length (mm) <input class="constraint-value" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 4200"></label>
+            <label class="chain-verify-label"><input class="constraint-verified" type="checkbox"> Verified</label>
+            <button class="remove-dimension-constraint toolbar-button" type="button" aria-label="Remove dimension constraint" disabled>×</button>
+          </div>
+        </div>
+        <button id="solveDimensionNetwork" class="primary-button chain-submit" type="button">Solve dimension network <span>→</span></button>
+        <div id="dimensionNetworkResult" class="chain-result hidden" aria-live="polite"></div>
       </div>
-      <output id="roomArea" aria-live="polite">Select a room for its area.</output>
-      </section>
-    </section>
-
-    </aside>
-          <nav class="studio-tool-rail" aria-label="Drawing tools">
-        <span class="tool-rail-caption">TOOLS</span>
-        <button class="tool-rail-button is-active" type="button" data-proxy-action="selectWallTool" aria-label="Select tool" aria-pressed="true" title="Select tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 3 13 11-6 .5-3 5.5L6 3Z"/></svg><span>Select</span></button>
-        <button class="tool-rail-button" type="button" data-proxy-action="drawWallTool" aria-label="Draw wall" aria-pressed="false" title="Draw wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 18 4M7 21 21 7M3 15l6 6M15 3l6 6"/></svg><span>Wall</span></button>
-        <button class="tool-rail-button" type="button" data-proxy-action="drawRoomTool" aria-label="Draw room" aria-pressed="false" title="Draw room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10l6 6v10H4zM14 4v6h6"/></svg><span>Room</span></button>
-        <span class="tool-rail-divider"></span>
-        <button class="tool-rail-button" type="button" data-proxy-action="zoomIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M10.5 7v7m-3.5-3.5h7"/></svg></button>
-        <button class="tool-rail-button" type="button" data-proxy-action="zoomOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M7 10.5h7"/></svg></button>
-        <button class="tool-rail-button" type="button" data-proxy-action="fitView" aria-label="Fit drawing" title="Fit drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8z"/></svg></button>
-        <span class="tool-rail-divider"></span>
-        <button class="tool-rail-button" type="button" data-proxy-action="overlayToggle" aria-label="Toggle detection overlays" title="Toggle detection overlays"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 9h4v4H7zM14 7h3M14 11h3M7 16h10"/></svg></button>
-      </nav>
-</section>
-
-
-    
+    </details>
+    <footer><span>PLANLINE · 2D FLOOR-PLAN DIGITISATION</span><span><a href="/documentation">Documentation</a> · wall draft DXF requires review</span></footer>
+  </main>
+</body>
+</html>
