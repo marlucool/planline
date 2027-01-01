@@ -116,13 +116,24 @@ def create_automatic_wall_preview(
         round(max(2.0, min(10.0, median(detected_wall_thicknesses) * 0.5)), 2)
         if detected_wall_thicknesses else 2.0
     )
-    junction_candidates = _junction_candidates(segments, tolerance_px=junction_tolerance_px)
+    junction_candidates = _junction_candidates(
+        segments,
+        tolerance_px=junction_tolerance_px,
+        max_comparisons=500_000,
+    )
+    junction_candidates_skipped = junction_candidates is None
+    if junction_candidates_skipped:
+        junction_candidates = []
     warnings = [
         "This is an automatic, unscaled first-pass wall preview in source-image pixels.",
         "Each axis-aligned detected wall bounding box becomes two parallel face edges; the boxes are proposals, not measured wall boundaries.",
         "Diagonal or ambiguous wall regions are skipped. Rooms, doors, windows, openings and missing walls are not inferred in this preview.",
         "Verify every edge against the source drawing. Confirmed dimensions are required before metric reconstruction and calibrated CAD export.",
     ]
+    if junction_candidates_skipped:
+        warnings.append(
+            "Endpoint connection suggestions were skipped because the detected wall layout exceeded the bounded comparison budget. Review joins manually."
+        )
     return {
         "status": "preview",
         "geometry_kind": "automatic_unscaled_wall_face_preview",
