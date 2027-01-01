@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10171e">
-  <meta name="description" content="Planline drawing workspace: inspect floor-plan scans, review candidate detections, verify dimensions and create manual 2D geometry.">
+  <meta name="description" content="Planline Studio turns scanned floor plans into editable, reviewable 2D drawing projects.">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <title>Planline — Floor-plan digitiser</title>
+  <title>Planline Studio — Drawing workspace</title>
 <script>
   try {
     document.documentElement.dataset.theme = localStorage.getItem("planline-theme-v2") === "light" ? "light" : "dark";
@@ -16,6 +16,7 @@
   }
 </script>
     <link rel="stylesheet" href="/planline-ui.css">
+  <link rel="stylesheet" href="/studio-shell.css">
   <script src="/theme.js" defer></script>
   <script src="/recent-projects.js" defer></script>
   <script src="/app.js" defer></script>
@@ -23,10 +24,10 @@
 <body data-page="drawing" data-planline-stage="upload">
   <a class="skip-link" href="#mainContent">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Planline dashboard"><img class="brand-mark" src="/icon.svg" alt=""><span>planline<span class="brand-dot">.</span></span></a>
+    <a class="brand" href="/" aria-label="Planline dashboard"><img class="brand-mark" src="/icon.svg" alt=""><span class="brand-wordmark">planline<span class="brand-dot">.</span><small>STUDIO</small></span></a>
     <div class="top-meta"><span class="local-dot" id="apiDot"></span><span id="apiStatus">Checking local API…</span><span class="divider">/</span> 2D workspace</div>
     <button class="nav-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="primaryNavigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <nav class="top-links" id="primaryNavigation" aria-label="Primary navigation"><a class="repo-link" href="/dashboard">Projects</a><a class="repo-link active" href="/drawing" aria-current="page">Drawing</a><a class="repo-link" href="/ocr">OCR Studio</a><a class="repo-link" href="/settings">Settings</a><a class="repo-link" href="/documentation">Documentation</a><button id="themeToggle" class="toolbar-button theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.7 8.7 0 1 0 20.2 15.1Z"/></svg></button></nav>
+    <nav class="top-links" id="primaryNavigation" aria-label="Primary navigation"><a class="repo-link" href="/dashboard"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/></svg><span>Projects</span></a><a class="repo-link active" href="/drawing" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 7 6.5-3.5L21 7v10l-6.5 3.5L3 17z"/><path d="M9.5 3.5V14l5 6.5M3 7l11.5 4.5L21 7"/></svg><span>Drawing</span></a><a class="repo-link" href="/ocr"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"/><path d="M7.5 8h9M7.5 12h5M7.5 16h8"/></svg><span>OCR Studio</span></a><a class="repo-link" href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg><span>Settings</span></a><a class="repo-link" href="/documentation"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 0-3 0z"/><path d="M5 4.5v15M8 8h7M8 12h7"/></svg><span>Documentation</span></a><button id="themeToggle" class="toolbar-button theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.7 8.7 0 1 0 20.2 15.1Z"/></svg></button></nav>
   </header>
   <main id="mainContent">
     <section class="intro">
