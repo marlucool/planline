@@ -45,7 +45,7 @@
     const dark = theme !== "light";
     const value = dark ? "dark" : "light";
     root.dataset.theme = value;
-    if (meta) meta.content = dark ? "#10171e" : "#f2f3f1";
+    if (meta) meta.content = dark ? "#0b1118" : "#f3f6f9";
     if (button) {
       button.innerHTML = dark ? sun : moon;
       button.setAttribute("aria-label", "Dark theme");
