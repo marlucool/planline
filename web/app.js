@@ -1038,8 +1038,23 @@ function renderJunctionReview() {
     const actionable = Array.isArray(candidate.endpoints) && candidate.endpoints.length === 2 &&
       candidate.endpoints.every((item) => item && typeof item.segment_id === "string" &&
         ["start_px", "end_px"].includes(item.endpoint) && item.original_point_px);
+    const currentEndpoints = actionable ? candidate.endpoints.map((reference) => {
+      const segment = state.geometry.segments.find((item) =>
+        item.id === reference.segment_id && item.created_by_reconstruction === true
+      );
+      return segment?.[reference.endpoint] || null;
+    }) : [];
+    const tolerance = Number.isFinite(state.reconstruction?.junction_tolerance_px)
+      ? Math.max(0, state.reconstruction.junction_tolerance_px) : 3;
+    const endpointsClose = currentEndpoints.length === 2 &&
+      currentEndpoints.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y)) &&
+      Math.hypot(
+        currentEndpoints[0].x - currentEndpoints[1].x,
+        currentEndpoints[0].y - currentEndpoints[1].y
+      ) <= tolerance;
+    const stale = !joined && actionable && !endpointsClose;
     card.className = "junction-candidate";
-    card.dataset.state = joined ? "joined" : conflict || !actionable ? "blocked" : "pending";
+    card.dataset.state = joined ? "joined" : conflict || !actionable || stale ? "blocked" : "pending";
 
     const copy = document.createElement("div");
     copy.className = "junction-candidate-copy";
@@ -1060,8 +1075,10 @@ function renderJunctionReview() {
     button.type = "button";
     button.className = "toolbar-button";
     button.textContent = joined ? "Undo join" :
-      conflict ? "Endpoint already joined" : actionable ? "Join endpoints" : "Manual review";
-    button.disabled = PREVIEW_MODE || (!joined && (!actionable || conflict));
+      conflict ? "Endpoint already joined" :
+        stale ? "Endpoints changed — review manually" :
+          actionable ? "Join endpoints" : "Manual review";
+    button.disabled = PREVIEW_MODE || (!joined && (!actionable || conflict || stale));
     button.addEventListener("click", () => {
       if (joined) undoJunctionCandidate(index);
       else applyJunctionCandidate(index);
@@ -1102,8 +1119,28 @@ function applyJunctionCandidate(index) {
     showNotice("Junction candidate is stale", "One or both wall endpoints have changed since detection. Regenerate the wall draft or inspect this connection manually.");
     return;
   }
-  const point = { x: candidate.point_px.x, y: candidate.point_px.y };
-  resolved.forEach(({ segment, property }) => {
+  const endpointDistance = Math.hypot(
+    resolved[0].current.x - resolved[1].current.x,
+    resolved[0].current.y - resolved[1].current.y
+  );
+  const tolerance = Number.isFinite(state.reconstruction?.junction_tolerance_px)
+    ? Math.max(0, state.reconstruction.junction_tolerance_px) : 3;
+  if (endpointDistance > tolerance) {
+    showNotice(
+      "Junction candidate is no longer close",
+      "The endpoints have moved beyond the review tolerance. No geometry was changed; inspect the current positions or regenerate the wall draft."
+    );
+    return;
+  }
+  // Join at the current midpoint, not the detector's stale proposal point.
+  // This preserves small reviewer adjustments made after the candidate was created.
+  const point = {
+    x: Number(((resolved[0].current.x + resolved[1].current.x) / 2).toFixed(2)),
+    y: Number(((resolved[0].current.y + resolved[1].current.y) / 2).toFixed(2))
+  };
+  candidate.point_px = { ...point };
+  resolved.forEach(({ reference, segment, property, current }) => {
+    reference.original_point_px = { ...current };
     segment[property] = { ...point };
   });
   candidate.review_status = "joined";
