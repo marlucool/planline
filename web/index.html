@@ -7,7 +7,7 @@
   <meta name="description" content="Planline drawing workspace: inspect floor-plan scans, review candidate detections, verify dimensions and create manual 2D geometry.">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <title>Planline — Floor-plan digitiser</title>
+  <title>Planline Studio — Drawing workspace</title>
 <script>
   try {
     document.documentElement.dataset.theme = localStorage.getItem("planline-theme-v2") === "light" ? "light" : "dark";
@@ -16,14 +16,17 @@
   }
 </script>
     <link rel="stylesheet" href="/planline-ui.css">
+  <link rel="stylesheet" href="/studio-shell.css">
+  <link rel="stylesheet" href="/studio-pro.css">
   <script src="/theme.js" defer></script>
+  <script src="/studio-tools.js" defer></script>
   <script src="/recent-projects.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-page="drawing" data-planline-stage="upload">
   <a class="skip-link" href="#mainContent">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Planline dashboard"><img class="brand-mark" src="/icon.svg" alt=""><span>planline<span class="brand-dot">.</span></span></a>
+    <a class="brand" href="/" aria-label="Planline dashboard"><img class="brand-mark" src="/icon.svg" alt=""><span class="brand-wordmark">planline<span class="brand-dot">.</span><small>STUDIO</small></span></a>
     <div class="top-meta"><span class="local-dot" id="apiDot"></span><span id="apiStatus">Checking local API…</span><span class="divider">/</span> 2D workspace</div>
     <button class="nav-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="primaryNavigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <nav class="top-links" id="primaryNavigation" aria-label="Primary navigation"><a class="repo-link" href="/dashboard">Projects</a><a class="repo-link active" href="/drawing" aria-current="page">Drawing</a><a class="repo-link" href="/ocr">OCR Studio</a><a class="repo-link" href="/settings">Settings</a><a class="repo-link" href="/documentation">Documentation</a><button id="themeToggle" class="toolbar-button theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.7 8.7 0 1 0 20.2 15.1Z"/></svg></button></nav>
@@ -167,6 +170,18 @@
         </ol>
         </details>
       </aside>
+      <nav class="studio-tool-rail" aria-label="Drawing tools">
+        <span class="tool-rail-caption">TOOLS</span>
+        <button class="tool-rail-button is-active" type="button" data-proxy-action="selectWallTool" aria-label="Select tool" aria-pressed="true" title="Select tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 3 13 11-6 .5-3 5.5L6 3Z"/></svg><span>Select</span></button>
+        <button class="tool-rail-button" type="button" data-proxy-action="drawWallTool" aria-label="Draw wall" aria-pressed="false" title="Draw wall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 18 4M7 21 21 7M3 15l6 6M15 3l6 6"/></svg><span>Wall</span></button>
+        <button class="tool-rail-button" type="button" data-proxy-action="drawRoomTool" aria-label="Draw room" aria-pressed="false" title="Draw room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10l6 6v10H4zM14 4v6h6"/></svg><span>Room</span></button>
+        <span class="tool-rail-divider"></span>
+        <button class="tool-rail-button" type="button" data-proxy-action="zoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+        <button class="tool-rail-button" type="button" data-proxy-action="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
+        <button class="tool-rail-button" type="button" data-proxy-action="fitView" aria-label="Fit drawing" title="Fit drawing">Fit</button>
+        <span class="tool-rail-divider"></span>
+        <button class="tool-rail-button" type="button" data-proxy-action="overlayToggle" aria-label="Toggle detection overlays" title="Toggle detection overlays">Overlay</button>
+      </nav>
     </section>
 
 

@@ -97,7 +97,9 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                             else None,
                         )
 
-                        response = page.goto(base_url + relative_path, wait_until="networkidle")
+                        # Static pages may keep harmless asynchronous requests alive; the explicit
+                        # stylesheet wait below is the readiness condition we actually need.
+                        response = page.goto(base_url + relative_path, wait_until="domcontentloaded")
                         if response is None or not response.ok:
                             page_failures.append(f"page did not return HTTP 2xx: {relative_path}")
                         if relative_path in {"architecture.html", "architecture.md/index.html"} and not page.url.endswith(
@@ -156,6 +158,55 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                             page_failures.append("body background is unstyled/transparent")
                         if not body_font or body_font in ("serif", '"Times New Roman", serif'):
                             page_failures.append(f"unexpected default body font: {body_font}")
+
+                        workspace_page = page.locator("body").get_attribute("data-page")
+                        if workspace_page in {"drawing", "dashboard", "ocr", "settings"}:
+                            studio_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-shell.css")
+                            ]
+                            if not studio_css:
+                                page_failures.append("workspace page is missing the Planline Studio shell stylesheet")
+                            pro_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-pro.css")
+                            ]
+                            if not pro_css:
+                                page_failures.append("workspace page is missing the CAD-oriented Studio Pro stylesheet")
+                            rail = page.locator(".topbar")
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("desktop command header is not sticky")
+                            desktop_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(desktop_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"desktop content still reserves a sidebar rail: {desktop_offset}")
+                            if workspace_page == "drawing":
+                                expect(page.locator(".studio-tool-rail")).to_be_visible()
+                                if page.locator(".studio-tool-rail [data-proxy-action]").count() < 6:
+                                    page_failures.append("drawing page is missing its dedicated tool rail")
+                                if page.locator("#candidateReview").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("detection review is not in the docked inspector")
+                                if page.locator("#manualGeometry").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("wall geometry is not in the docked inspector")
+                            page.set_viewport_size({"width": 390, "height": 844})
+                            toggle = page.locator(".nav-menu-toggle")
+                            expect(toggle).to_be_visible()
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("mobile workspace header is not sticky")
+                            mobile_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(mobile_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"mobile content still reserves a desktop rail: {mobile_offset}")
+                            expect(page.locator(".top-links")).to_be_hidden()
+                            toggle.click()
+                            expect(page.locator(".top-links")).to_be_visible()
+                            expect(toggle).to_have_attribute("aria-expanded", "true")
 
                         if relative_path == "documentation/index.html":
                             search = page.locator("#documentationSearch")

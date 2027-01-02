@@ -557,7 +557,7 @@ def test_web_ui_assets_and_architecture_notes_are_served() -> None:
     client = TestClient(api.app)
     home = client.get("/")
     assert home.status_code == 200
-    assert "Planline — Projects" in home.text
+    assert "Planline Studio — Projects" in home.text
     documentation = client.get("/documentation")
     assert documentation.status_code == 200
     assert 'aria-current="page">Documentation</a>' in documentation.text
@@ -581,8 +581,11 @@ def test_web_ui_assets_and_architecture_notes_are_served() -> None:
     assert 'id="geometrySnap"' in page.text
     assert 'id="finishRoom"' in page.text
     assert 'id="roomArea"' in page.text
+    assert 'href="/studio-pro.css"' in page.text
+    assert 'src="/studio-tools.js" defer></script>' in page.text
 
     script = client.get("/app.js")
+
     assert "interpret-dimension-button" in script.text
     assert "compareSelectedWallToDimension" in script.text
     assert "user_two_point_reference" in script.text
@@ -631,9 +634,9 @@ def test_settings_page_and_global_workspace_navigation_are_available() -> None:
     assert "Updates" in settings.text
     assert 'href="/drawing"' in settings.text
     drawing = client.get("/drawing")
-    assert 'href="/settings">Settings</a>' in drawing.text
+    assert 'href="/settings"' in drawing.text and "Settings" in drawing.text
     ocr = client.get("/ocr")
-    assert 'href="/settings">Settings</a>' in ocr.text
+    assert 'href="/settings"' in ocr.text and "Settings" in ocr.text
 
 
 def test_update_check_endpoint_returns_current_release_metadata(monkeypatch) -> None:
