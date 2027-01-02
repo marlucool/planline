@@ -956,7 +956,7 @@
       model: $("#modelVariant").value === "mobile" ? "PP-OCRv5_mobile_rec" : "PP-OCRv5_server_rec", model_dir: modelDir,
       device: $("#useGpu").checked ? "gpu:0" : "cpu"
     };
-    setBusy(true); message(trained ? "Benchmarking your fine-tuned recogniser…" : "Benchmarking the base recogniser...");
+    setBusy(true); message(trained ? "Benchmarking your fine-tuned recogniser…" : "Benchmarking the base recogniser…");
     try {
       const job = await api(`/api/ocr/datasets/${encodeURIComponent(state.datasetId)}/benchmark`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
