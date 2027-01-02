@@ -28,7 +28,12 @@
       const detail = Array.isArray(payload.detail)
         ? payload.detail.map((item) => item.msg || "Invalid input").join("; ")
         : payload.detail || `Request failed (${response.status})`;
-      const error = new Error(detail);
+      const sessionIssue = response.status === 403 && /session/i.test(detail);
+      const error = new Error(
+        sessionIssue
+          ? "The local Planline session was not established for this workspace page. Reloading the page signs it in again."
+          : detail
+      );
       error.status = response.status;
       throw error;
     }
