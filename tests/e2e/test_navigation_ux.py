@@ -546,7 +546,6 @@ def test_static_preview_header_and_documentation_layout_match_the_stylesheet() -
 
 
 
-
 def test_drawing_pipeline_marks_source_import_only_after_a_file_is_selected() -> None:
     web_dir = Path(__file__).resolve().parents[2] / "web"
     server, base_url = _start_server(web_dir)
@@ -754,7 +753,7 @@ def test_settings_renders_narrative_release_notes_from_update_api() -> None:
                         "latest_version": "0.1.3",
                         "update_available": True,
                         "install_available": True,
-                        "release_url": "https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v0.1.3",
+                        "release_url": "https://github.com/marlucool/planline/releases/tag/planline-v0.1.3",
                         "release_notes": release_notes,
                         "installer_size": 12_000_000,
                         "message": "A verified installer is available.",
@@ -770,7 +769,7 @@ def test_settings_renders_narrative_release_notes_from_update_api() -> None:
             assert notes.evaluate("(node) => getComputedStyle(node).whiteSpace") == "pre-wrap"
             assert "\n\n" in notes.text_content()
             expect(page.locator("#viewRelease")).to_have_attribute(
-                "href", "https://github.com/marlucool/floorplan-digitizer/releases/tag/planline-v0.1.3"
+                "href", "https://github.com/marlucool/planline/releases/tag/planline-v0.1.3"
             )
             browser.close()
     finally:

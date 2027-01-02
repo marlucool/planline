@@ -57,7 +57,7 @@ async function checkUpdates(): Promise<void> {
       const releaseUrl = typeof result.release_url === "string" ? result.release_url : "";
       releaseLink.href = /^https:\/\//i.test(releaseUrl)
         ? releaseUrl
-        : "https://github.com/marlucool/floorplan-digitizer/releases";
+        : "https://github.com/marlucool/planline/releases";
       releaseLink.classList.remove("hidden");
     }
     showReleaseNotes(result.release_notes || "");

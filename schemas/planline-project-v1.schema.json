@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/marlucool/floorplan-digitizer/blob/main/schemas/planline-project-v1.schema.json",
+  "$id": "https://github.com/marlucool/planline/blob/main/schemas/planline-project-v1.schema.json",
   "title": "Planline Project v1",
   "description": "Portable local Planline workspace containing its original source file, analysis result and human review state.",
   "type": "object",
