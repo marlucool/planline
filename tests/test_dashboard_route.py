@@ -35,7 +35,11 @@ def test_all_workspaces_use_shared_theme_control_and_navigation() -> None:
             assert 'href="/dashboard"' in response.text
         assert 'href="/planline-ui.css"' in response.text
         if path not in ("/architecture", "/documentation"):
+            assert 'href="/studio-shell.css"' in response.text
+        if path == "/drawing":
             assert 'href="/studio-pro.css"' in response.text
+        else:
+            assert 'href="/studio-pro.css"' not in response.text
         assert "dashboard.css" not in response.text
         assert "settings.css" not in response.text
         assert "ocr-studio.css" not in response.text
@@ -96,7 +100,7 @@ def test_architecture_and_documentation_have_mobile_navigation_controls() -> Non
     assert "ResizeObserver" in architecture.text
 
 
-def test_document_catalog_does_not_follow_symlinks_outside_docs(tmp_path) -> None:
+def test_document_catalog_does_not_follow_symlinks_outside_docs(tmp_path, monkeypatch) -> None:
     docs_root = tmp_path / "docs"
     docs_root.mkdir()
     private_file = tmp_path / "private.md"
@@ -132,7 +136,7 @@ def test_documentation_routes_treat_nul_paths_as_not_found(tmp_path) -> None:
     docs_root = tmp_path / "docs"
     docs_root.mkdir()
     with pytest.raises(FileNotFoundError):
-        safe_document_path(docs_root, "invalid\\x00name.md")
+        safe_document_path(docs_root, "invalid\x00name.md")
 
     response = TestClient(app).get("/docs/%00")
     assert response.status_code == 404
