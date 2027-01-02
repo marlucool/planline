@@ -100,7 +100,7 @@ def test_architecture_and_documentation_have_mobile_navigation_controls() -> Non
     assert "ResizeObserver" in architecture.text
 
 
-def test_document_catalog_does_not_follow_symlinks_outside_docs(tmp_path, monkeypatch) -> None:
+def test_document_catalog_does_not_follow_symlinks_outside_docs(tmp_path) -> None:
     docs_root = tmp_path / "docs"
     docs_root.mkdir()
     private_file = tmp_path / "private.md"
@@ -136,7 +136,7 @@ def test_documentation_routes_treat_nul_paths_as_not_found(tmp_path) -> None:
     docs_root = tmp_path / "docs"
     docs_root.mkdir()
     with pytest.raises(FileNotFoundError):
-        safe_document_path(docs_root, "invalid\x00name.md")
+        safe_document_path(docs_root, "invalid\\x00name.md")
 
     response = TestClient(app).get("/docs/%00")
     assert response.status_code == 404
