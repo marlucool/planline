@@ -28,7 +28,12 @@
       const detail = Array.isArray(payload.detail)
         ? payload.detail.map((item) => item.msg || "Invalid input").join("; ")
         : payload.detail || `Request failed (${response.status})`;
-      const error = new Error(detail);
+      const sessionIssue = response.status === 403 && /session/i.test(detail);
+      const error = new Error(
+        sessionIssue
+          ? "The local Planline session was not established for this workspace page. Reloading the page signs it in again."
+          : detail
+      );
       error.status = response.status;
       throw error;
     }
@@ -951,7 +956,7 @@
       model: $("#modelVariant").value === "mobile" ? "PP-OCRv5_mobile_rec" : "PP-OCRv5_server_rec", model_dir: modelDir,
       device: $("#useGpu").checked ? "gpu:0" : "cpu"
     };
-    setBusy(true); message(trained ? "Benchmarking your fine-tuned recogniser…" : "Benchmarking the base recogniser…");
+    setBusy(true); message(trained ? "Benchmarking your fine-tuned recogniser…" : "Benchmarking the base recogniser...");
     try {
       const job = await api(`/api/ocr/datasets/${encodeURIComponent(state.datasetId)}/benchmark`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
