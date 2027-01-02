@@ -1,3 +1,4 @@
+"""Browser-check every generated HTML page in the static Planline preview."""
 from __future__ import annotations
 
 import socket
@@ -132,23 +133,109 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
                             }))"""
                         )
                         if not stylesheet_state:
-                            page_failures.append("page has no stylesheets")
+                            page_failures.append("page has no linked stylesheets")
                         for stylesheet in stylesheet_state:
-                            if not stylesheet["loaded"] or stylesheet["rules"] < 1:
-                                page_failures.append(f"stylesheet failed to load: {stylesheet['href']}")
-                        if not page.locator("body").evaluate(
-                            "element => getComputedStyle(element).fontFamily !== ''"
-                        ):
-                            page_failures.append("body has no computed font family")
+                            if not stylesheet["loaded"] or stylesheet["rules"] == 0:
+                                page_failures.append(
+                                    f"stylesheet failed to load or contains no rules: {stylesheet['href']}"
+                                )
 
-                        if page.locator(".topbar").count():
-                            if page.locator(".topbar").evaluate("element => getComputedStyle(element).position") != "sticky":
-                                page_failures.append(f"top navigation is not sticky on {relative_path}")
-                        if page.locator("main").count() != 1:
-                            page_failures.append(f"expected one main landmark on {relative_path}")
+                        # Every generated page must load the canonical shared UI stylesheet.
+                        shared_css = [
+                            item for item in stylesheet_state
+                            if item["href"].split("?", 1)[0].endswith("/planline-ui.css")
+                        ]
+                        if not shared_css:
+                            page_failures.append("canonical planline-ui.css is not linked")
 
-                        failures.extend(f"{relative_path}: {message}" for message in page_failures)
+                        body_background = page.locator("body").evaluate(
+                            "element => getComputedStyle(element).backgroundColor"
+                        )
+                        body_font = page.locator("body").evaluate(
+                            "element => getComputedStyle(element).fontFamily"
+                        )
+                        if not body_background or body_background == "rgba(0, 0, 0, 0)":
+                            page_failures.append("body background is unstyled/transparent")
+                        if not body_font or body_font in ("serif", '"Times New Roman", serif'):
+                            page_failures.append(f"unexpected default body font: {body_font}")
+
+                        workspace_page = page.locator("body").get_attribute("data-page")
+                        if workspace_page in {"drawing", "dashboard", "ocr", "settings"}:
+                            studio_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-shell.css")
+                            ]
+                            if not studio_css:
+                                page_failures.append("workspace page is missing the Planline Studio shell stylesheet")
+                            pro_css = [
+                                item for item in stylesheet_state
+                                if item["href"].split("?", 1)[0].endswith("/studio-pro.css")
+                            ]
+                            if not pro_css:
+                                page_failures.append("workspace page is missing the CAD-oriented Studio Pro stylesheet")
+                            rail = page.locator(".topbar")
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("desktop command header is not sticky")
+                            desktop_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(desktop_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"desktop content still reserves a sidebar rail: {desktop_offset}")
+                            if workspace_page == "drawing":
+                                expect(page.locator(".studio-tool-rail")).to_be_visible()
+                                if page.locator(".studio-tool-rail [data-proxy-action]").count() < 6:
+                                    page_failures.append("drawing page is missing its dedicated tool rail")
+                                if page.locator("#candidateReview").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("detection review is not in the docked inspector")
+                                if page.locator("#manualGeometry").evaluate(
+                                    "element => !element.closest('.sidebar-tools')"
+                                ):
+                                    page_failures.append("wall geometry is not in the docked inspector")
+                            page.set_viewport_size({"width": 390, "height": 844})
+                            toggle = page.locator(".nav-menu-toggle")
+                            expect(toggle).to_be_visible()
+                            if rail.evaluate("element => getComputedStyle(element).position") != "sticky":
+                                page_failures.append("mobile workspace header is not sticky")
+                            mobile_offset = page.locator("#mainContent").evaluate(
+                                "element => getComputedStyle(element).marginLeft"
+                            )
+                            if float(mobile_offset.replace("px", "")) > 0.5:
+                                page_failures.append(f"mobile content still reserves a desktop rail: {mobile_offset}")
+                            expect(page.locator(".top-links")).to_be_hidden()
+                            toggle.click()
+                            expect(page.locator(".top-links")).to_be_visible()
+                            expect(toggle).to_have_attribute("aria-expanded", "true")
+
+                        if relative_path == "documentation/index.html":
+                            search = page.locator("#documentationSearch")
+                            featured_section = page.locator("#documentationFeatured").locator("xpath=ancestor::section[1]")
+                            guides_section = page.locator("#documentationGuides").locator("xpath=ancestor::section[1]")
+                            empty_state = page.locator("#documentationEmptyState")
+                            search.fill("no-such-planline-topic-12345")
+                            assert not featured_section.is_visible()
+                            assert not guides_section.is_visible()
+                            assert empty_state.is_visible()
+                            assert page.locator("#documentationResultCount").inner_text() == "0 results"
+                            search.fill("architecture")
+                            assert guides_section.is_visible()
+                            assert page.locator("#documentationGuides a[href*='ARCHITECTURE.md.html']").is_visible()
+                            assert not featured_section.is_visible()
+                            page.locator("#documentationSearchClear").click()
+                            assert featured_section.is_visible()
+                            assert guides_section.is_visible()
+                            assert not empty_state.is_visible()
+
+                        if page_failures:
+                            failures.append(f"{relative_path}: " + "; ".join(page_failures))
+
                         page.close()
+
+                    assert not failures, (
+                        f"{len(failures)} browser/page validation failure(s):\n"
+                        + "\n".join(failures)
+                    )
                 finally:
                     browser.close()
         finally:
@@ -158,5 +245,3 @@ def test_every_generated_page_loads_all_stylesheets_and_renders_styled_content()
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
-
-        assert not failures, "\n".join(failures)
