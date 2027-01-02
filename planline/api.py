@@ -338,7 +338,17 @@ class LocalApiRequestGuardMiddleware:
                 return await receive()
 
             response_send = send
-            if session_token and method == "GET" and scope.get("path") in {"/", "/index.html"}:
+            # Establish the per-launch session on any HTML document navigation,
+            # not just the root dashboard, so every workspace page can perform
+            # local API mutations after a direct or restored navigation.
+            html_document_request = (
+                scope.get("path") in {"/", "/index.html"}
+                or (
+                    "text/html" in raw_headers.get("accept", "").lower()
+                    and not scope.get("path", "").startswith("/api/")
+                )
+            )
+            if session_token and method == "GET" and html_document_request:
                 async def set_session_cookie(message: dict[str, Any]) -> None:
                     if message.get("type") == "http.response.start":
                         headers = list(message.get("headers", []))
